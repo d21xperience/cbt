@@ -53,14 +53,15 @@ func (h *CBTHandler) HandleToggleExamMode(c *fiber.Ctx) error {
 		})
 	}
 
-	if err := uc.ParticipantUC.ToggleExamMode(c.UserContext(), req.Mode, students, tenantID); err != nil {
+	// PATCH: Tambahkan periodID pada pemanggilan ToggleExamMode
+	if err := uc.ParticipantUC.ToggleExamMode(c.UserContext(), req.Mode, periodID, students, tenantID); err != nil {
 		log.Error().Err(err).Msg("[Handler] HandleToggleExamMode - Toggle")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": "error", "error": "failed_toggle_mode", "detail": err.Error()})
 	}
 
 	return c.JSON(fiber.Map{
 		"status":  "ok",
-		"message": "Mode Ujian berhasil diperbarui dan data peserta di-reset.",
+		"message": "Mode Ujian berhasil diperbarui, data peserta di-reset, dan jadwal ujian berhasil digenerate.",
 	})
 }
 

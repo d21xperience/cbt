@@ -309,15 +309,15 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Put("/exam-types/:id", h.HandleUpdateExamType)
 	admin.Delete("/exam-types/:id", h.HandleDeleteExamType)
 
-	// BCR-7: Exam Schedules
+	// EXAM SCHEDULE
+        admin.Post("/exam-schedules/sync", h.HandleSyncExamSchedules)
 	admin.Get("/exam-schedules", h.HandleListExamSchedules)
 	admin.Post("/exam-schedules", h.HandleCreateExamSchedule)
 	admin.Put("/exam-schedules/:id", h.HandleUpdateExamSchedule)
-	// EXAM SCHEDULE
 	admin.Delete("/exam-schedules/:id", h.HandleDeleteExamSchedule)
-	admin.Delete("/exam-schedules/:id", h.HandleDeleteExamSchedule)
-	admin.Get("/exams/:id", h.HandleGetExam)
+
 	admin.Get("/exams", h.HandleListExams)
+	admin.Get("/exams/:id", h.HandleGetExam)
 	admin.Post("/exams/find-or-create", h.HandleFindOrCreateExam)
 	admin.Post("/exam-mode", h.HandleToggleExamMode)
 

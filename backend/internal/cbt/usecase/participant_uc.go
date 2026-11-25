@@ -28,7 +28,8 @@ func NewParticipantUseCase(repo *sqlite.ParticipantDB, cipher *crypto.Cipher) *P
 	}
 }
 
-func (uc *ParticipantUseCase) ToggleExamMode(ctx context.Context, mode string, students []domain.Siswa, tenantID string) error {
+// PATCH: Tambahkan parameter periodID
+func (uc *ParticipantUseCase) ToggleExamMode(ctx context.Context, mode string, periodID string, students []domain.Siswa, tenantID string) error {
 	var creds []sqlite.EncryptedCredential
 
 	if tenantID == "" {
@@ -60,7 +61,8 @@ func (uc *ParticipantUseCase) ToggleExamMode(ctx context.Context, mode string, s
 		}
 	}
 
-	return uc.repo.ToggleExamModeAndReset(ctx, mode, creds)
+	// PATCH: Teruskan periodID ke repository
+	return uc.repo.ToggleExamModeAndReset(ctx, mode, periodID, creds)
 }
 
 // GetExamMode membaca status mode ujian dari tenant_settings.
@@ -147,8 +149,7 @@ func (uc *ParticipantUseCase) RevokeCard(ctx context.Context, nisOrNisn string) 
 		SET is_revoked = 1
 		WHERE nisn = (
 			SELECT nisn FROM siswa
-			WHERE nis = ? OR nisn = ?
-			LIMIT 1
+			WHERE nis = ? OR nisn = ? LIMIT 1
 		)
 	`, nisOrNisn, nisOrNisn)
 	return err
@@ -164,8 +165,7 @@ func (uc *ParticipantUseCase) ResetDevice(ctx context.Context, nisOrNisn string)
 		    is_revoked = 0
 		WHERE nisn = (
 			SELECT nisn FROM siswa
-			WHERE nis = ? OR nisn = ?
-			LIMIT 1
+			WHERE nis = ? OR nisn = ? LIMIT 1
 		)
 	`, newQrToken, nisOrNisn, nisOrNisn)
 	if err != nil {
@@ -182,8 +182,7 @@ func (uc *ParticipantUseCase) GenerateQrToken(ctx context.Context, nisOrNisn str
 		SET qr_token = ?
 		WHERE nisn = (
 			SELECT nisn FROM siswa
-			WHERE nis = ? OR nisn = ?
-			LIMIT 1
+			WHERE nis = ? OR nisn = ? LIMIT 1
 		)
 	`, newQrToken, nisOrNisn, nisOrNisn)
 	if err != nil {

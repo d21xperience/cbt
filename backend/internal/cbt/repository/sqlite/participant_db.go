@@ -75,7 +75,8 @@ func (r *ParticipantDB) GetExamMode(ctx context.Context) (string, error) {
 }
 
 // ToggleExamModeAndReset menjalankan transaksi reset data jika mode ujian dinyalakan
-func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string, encryptedCreds []EncryptedCredential) error {
+// PATCH: Tambahkan parameter periodID
+func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string, periodID string, encryptedCreds []EncryptedCredential) error {
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -96,6 +97,58 @@ func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string,
 	if mode == "" {
 		return tx.Commit()
 	}
+
+	// --- LOGIKA BARU: GENERATE EXAM SCHEDULES ---
+	// Cari jenis_ujian_id berdasarkan kode mode (misal: "UTS")
+	var jenisUjianID string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM exam_types WHERE kode = ? LIMIT 1`, mode).Scan(&jenisUjianID)
+	if err != nil {
+		return fmt.Errorf("gagal menemukan jenis ujian untuk mode %s: %w", mode, err)
+	}
+
+	// Hapus jadwal ujian lama untuk periode & jenis ujian ini agar tidak duplikat
+	_, err = tx.ExecContext(ctx, `DELETE FROM exam_schedules WHERE academic_period_id = ? AND jenis_ujian_id = ?`, periodID, jenisUjianID)
+	if err != nil {
+		return fmt.Errorf("gagal membersihkan exam_schedules lama: %w", err)
+	}
+
+	// Ambil semua mata pelajaran beserta tingkatnya
+	rows, err := tx.QueryContext(ctx, `SELECT id, tingkat FROM subjects`)
+	if err != nil {
+		return fmt.Errorf("gagal query subjects: %w", err)
+	}
+	defer rows.Close()
+
+	type SubjectInfo struct {
+		ID      string
+		Tingkat string
+	}
+	var subjects []SubjectInfo
+	for rows.Next() {
+		var s SubjectInfo
+		if err := rows.Scan(&s.ID, &s.Tingkat); err != nil {
+			return fmt.Errorf("gagal scan subject: %w", err)
+		}
+		subjects = append(subjects, s)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("gagal iterasi subjects: %w", err)
+	}
+
+	// Insert jadwal baru ke exam_schedules (Default: tanggal '', jam '', durasi 90 menit, status DRAFT)
+	for _, s := range subjects {
+		esID := uuid.NewString()
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO exam_schedules 
+				(id, subject_id, tingkat, jenis_ujian_id, tanggal, jam_mulai, durasi_menit, academic_period_id, status, created_at, updated_at) 
+			VALUES 
+				(?, ?, ?, ?, '', '', 90, ?, 'DRAFT', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		`, esID, s.ID, s.Tingkat, jenisUjianID, periodID)
+		if err != nil {
+			return fmt.Errorf("gagal insert exam_schedule untuk subject %s: %w", s.ID, err)
+		}
+	}
+	// --- END LOGIKA BARU ---
 
 	// 2. Hapus semua sesi ujian yang ada (Reset)
 	_, err = tx.ExecContext(ctx, `DELETE FROM participant_sessions`)
@@ -149,9 +202,6 @@ func (r *ParticipantDB) UpdateParticipantPassword(ctx context.Context, nisn stri
 	return err
 }
 
-// Stub helper for UUID generation if needed
-var _ = uuid.NewString
-
 // examCardRow adalah struct internal untuk scanning hasil JOIN
 type examCardRow struct {
 	StudentID         string
@@ -178,10 +228,10 @@ func (r *ParticipantDB) GetExamCards(ctx context.Context, classID, search string
 			COALESCE(cm.class_id, s.kelas_id) as class_id, COALESCE(c.nama, s.kelas_nama) as class_nama,
 			COALESCE(pc.username, COALESCE(s.nisn, s.nis)) as username,
 			pc.password_enc, pc.password_iv,
-                    COALESCE(pc.qr_token, '') as qr_token,
-                    COALESCE(pc.device_fingerprint, '') as device_fingerprint,
-                    COALESCE(pc.is_revoked, 0) as is_revoked,
-                    COALESCE(pg.is_blocked, 0) as is_blocked, COALESCE(pg.reason, '') as reason
+		    COALESCE(pc.qr_token, '') as qr_token,
+		    COALESCE(pc.device_fingerprint, '') as device_fingerprint,
+		    COALESCE(pc.is_revoked, 0) as is_revoked,
+		    COALESCE(pg.is_blocked, 0) as is_blocked, COALESCE(pg.reason, '') as reason
 		FROM siswa s
 		LEFT JOIN class_members cm ON cm.siswa_id = s.id AND cm.is_active = 1
 		LEFT JOIN classes c ON c.id = cm.class_id
