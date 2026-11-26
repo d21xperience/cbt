@@ -7,8 +7,8 @@ import {
   buildQrUrl,
   buildSignatureQrUrl,
   downloadCardPdf,
-  openCardPdf,
 } from '@/utils/pdf/cardTemplatePdf'
+import pdfMake from 'pdfmake/build/pdfmake'
 
 export function useExamCardPrint() {
   const generating = ref(false)
@@ -35,7 +35,6 @@ export function useExamCardPrint() {
     return out
   }
 
-  // ✅ PERBAIKAN: Tambah parameter examMode
   const printCards = async ({
     cards,
     school,
@@ -46,7 +45,24 @@ export function useExamCardPrint() {
     mode = 'open',
   }) => {
     if (!cards || cards.length === 0) return
+    
+    // 🛑 GUARD: Cegah browser crash (OOM) jika mencetak terlalu banyak sekaligus
+    if (cards.length > 100) {
+      throw new Error(`Terlalu banyak data (${cards.length} kartu). Maksimal cetak sekaligus adalah 100 kartu. Silakan gunakan filter Kelas atau pilih maksimal 100 siswa.`)
+    }
+
     generating.value = true
+    
+    // 🛠️ FIX POPUP BLOCKER: Buka tab kosong secara sinkron sebelum proses async
+    let printWindow = null
+    if (mode === 'open') {
+      printWindow = window.open('', '_blank')
+      if (printWindow) {
+        printWindow.document.write('<html><body style="display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;color:#555;"><h2>Menyiapkan PDF... Mohon tunggu.</h2></body></html>')
+        printWindow.document.close()
+      }
+    }
+
     try {
       const enriched = await prepareCardsWithQr(cards, tenant)
       const def = buildCardPdfDefinition({
@@ -55,14 +71,27 @@ export function useExamCardPrint() {
         tenant,
         exams,
         examMode,
-        settings, // ✅ Diteruskan ke template
+        settings,
       })
+      
       if (mode === 'download') {
         downloadCardPdf(def, `kartu-ujian-${tenant}-${Date.now()}.pdf`)
       } else {
-        openCardPdf(def)
+        if (printWindow) {
+          // Generate Blob dan arahkan window yang sudah terbuka ke URL Blob
+          pdfMake.createPdf(def).getBlob((blob) => {
+            const url = URL.createObjectURL(blob)
+            printWindow.location.href = url
+          })
+        }
       }
+      
       Promise.allSettled(cards.map((c) => ExamCardService.markPrinted(c.id)))
+    } catch (err) {
+      if (printWindow) {
+        printWindow.close()
+      }
+      throw err
     } finally {
       generating.value = false
     }

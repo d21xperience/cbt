@@ -87,8 +87,8 @@ func generateRandomPassword(length int) string {
 }
 
 // GetExamCards mengambil data kartu ujian dan mendekripsi password
-func (uc *ParticipantUseCase) GetExamCards(ctx context.Context, classID, search string) ([]domain.ExamCardDTO, error) {
-	rows, err := uc.repo.GetExamCards(ctx, classID, search)
+func (uc *ParticipantUseCase) GetExamCards(ctx context.Context, periodID, search, classID string) ([]domain.ExamCardDTO, error) {
+	rows, err := uc.repo.GetExamCards(ctx, periodID, search, classID)
 	if err != nil {
 		return nil, err
 	}
@@ -216,10 +216,9 @@ func (uc *ParticipantUseCase) LoginByQrToken(ctx context.Context, token string, 
 	// 2. Ambil data siswa lengkap (cari via nisn — konsisten dengan PK credential)
 	var siswa domain.Siswa
 	err = uc.repo.DB.QueryRowContext(ctx, `
-		SELECT id, nis, COALESCE(nisn, ''), nama, COALESCE(jenis_kelamin, ''),
-		       COALESCE(kelas_id, ''), COALESCE(kelas_nama, '')
+		SELECT id, nis, COALESCE(nisn, ''), nama, COALESCE(jenis_kelamin, '')
 		FROM siswa WHERE nisn = ?
-	`, nisn).Scan(&siswa.ID, &siswa.NIS, &siswa.NISN, &siswa.Nama, &siswa.JenisKelamin, &siswa.KelasID, &siswa.KelasNama)
+	`, nisn).Scan(&siswa.ID, &siswa.NIS, &siswa.NISN, &siswa.Nama, &siswa.JenisKelamin)
 
 	if err != nil {
 		return nil, "", fmt.Errorf("data siswa tidak ditemukan: %w", err)

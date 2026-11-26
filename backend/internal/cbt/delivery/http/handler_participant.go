@@ -72,10 +72,11 @@ func (h *CBTHandler) HandleGetExamCards(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "tenant_db_unavailable"})
 	}
 
-	classID := c.Query("class_id")
+	periodID := c.Query("period_id")
 	search := c.Query("search")
+	classID := c.Query("class_id")
 
-	cards, err := uc.ParticipantUC.GetExamCards(c.UserContext(), classID, search)
+	cards, err := uc.ParticipantUC.GetExamCards(c.UserContext(), periodID, search, classID)
 	if err != nil {
 		log.Error().Err(err).Msg("[Handler] GetExamCards failed")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed_to_fetch_cards"})
