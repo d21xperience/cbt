@@ -187,7 +187,9 @@ const saveDebounce = ref(null)
 const isMobile = computed(() => $q.screen.lt.md)
 // Device guard: orientation lock portrait + wake lock (prevent screen sleep)
 // Auto cleanup saat keluar ExamRoom
-useExamDeviceGuard()
+useExamDeviceGuard({
+  onViolation: (type, reason) => examStore.registerViolation(type, reason)
+})
 onMounted(async () => {
   // ── Guard: butuh JWT-B (cbt_exam_token)
   if (!authStore.cbtExamToken) {

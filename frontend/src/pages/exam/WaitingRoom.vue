@@ -1,6 +1,16 @@
 <!-- src/pages/exam/WaitingRoom.vue -->
 <template>
   <q-page padding class="bg-grey-1">
+    <!-- PWA INSTALL PROMPT -->
+    <q-banner v-if="showInstallBtn" class="bg-primary text-white q-mb-md rounded-borders shadow-2">
+      <template v-slot:avatar><q-icon name="get_app" /></template>
+      Instal aplikasi CBT di perangkat Anda untuk akses lebih cepat & offline.
+      <template v-slot:action>
+        <q-btn flat color="white" label="Instal" @click="installPWA" />
+        <q-btn flat color="white" icon="close" @click="showInstallBtn = false" />
+      </template>
+    </q-banner>
+
     <!-- BANNER PERINGATAN (Mobile Friendly) -->
     <q-banner inline-actions class="text-white bg-amber-9 q-mb-md rounded-borders shadow-2">
       <div class="text-weight-bold text-subtitle1">PENTING: Tata Tertib Ujian CBT</div>
@@ -34,11 +44,8 @@
                   <q-card-section class="q-pb-none">
                     <div class="row items-center justify-between">
                       <div class="text-h6 text-primary text-weight-bold">{{ exam.title }}</div>
-                      <q-badge
-                        :color="statusOf(exam).color"
-                        :label="statusOf(exam).label"
-                        class="q-px-sm q-py-xs text-weight-bold"
-                      />
+                      <q-badge :color="statusOf(exam).color" :label="statusOf(exam).label"
+                        class="q-px-sm q-py-xs text-weight-bold" />
                     </div>
                     <div class="text-caption text-grey-7">{{ exam.session_type }}</div>
                   </q-card-section>
@@ -53,8 +60,7 @@
                         <div class="text-caption text-grey-6">
                           {{ formatTime(exam.start_time) }} - {{ formatTime(exam.end_time) }}
                           <span v-if="exam.duration_minutes">
-                            · {{ exam.duration_minutes }} menit</span
-                          >
+                            · {{ exam.duration_minutes }} menit</span>
                         </div>
                       </div>
                     </div>
@@ -68,16 +74,9 @@
 
                   <q-separator />
                   <q-card-actions class="q-pa-md">
-                    <q-btn
-                      :color="canEnterExam(exam) ? 'primary' : 'grey-5'"
-                      :disabled="!canEnterExam(exam)"
-                      :label="buttonLabel(exam)"
-                      :icon-right="canEnterExam(exam) ? 'play_arrow' : 'lock_clock'"
-                      unelevated
-                      class="full-width"
-                      size="lg"
-                      @click="openTokenDialog(exam)"
-                    />
+                    <q-btn :color="canEnterExam(exam) ? 'primary' : 'grey-5'" :disabled="!canEnterExam(exam)"
+                      :label="buttonLabel(exam)" :icon-right="canEnterExam(exam) ? 'play_arrow' : 'lock_clock'"
+                      unelevated class="full-width" size="lg" @click="openTokenDialog(exam)" />
                   </q-card-actions>
                 </q-card>
               </div>
@@ -102,16 +101,9 @@
                     </div>
                   </q-card-section>
                   <q-card-actions class="q-pa-md">
-                    <q-btn
-                      color="orange"
-                      :disabled="exam.session_status !== 'ACTIVE' || exam.blocked"
-                      label="Masuk Susulan"
-                      icon-right="play_arrow"
-                      unelevated
-                      class="full-width"
-                      size="lg"
-                      @click="openTokenDialog(exam)"
-                    />
+                    <q-btn color="orange" :disabled="exam.session_status !== 'ACTIVE' || exam.blocked"
+                      label="Masuk Susulan" icon-right="play_arrow" unelevated class="full-width" size="lg"
+                      @click="openTokenDialog(exam)" />
                   </q-card-actions>
                 </q-card>
               </div>
@@ -119,14 +111,11 @@
           </div>
 
           <!-- Empty State -->
-          <div
-            v-if="
-              !dashboard.scheduled.length &&
-              !dashboard.makeup_available.length &&
-              !dashboard.completed.length
-            "
-            class="col-12 text-center q-pa-xl"
-          >
+          <div v-if="
+            !dashboard.scheduled.length &&
+            !dashboard.makeup_available.length &&
+            !dashboard.completed.length
+          " class="col-12 text-center q-pa-xl">
             <q-icon name="event_available" size="xl" color="grey-4" />
             <div class="text-grey-6 q-mt-sm">Tidak ada agenda ujian untuk hari ini.</div>
           </div>
@@ -135,15 +124,9 @@
     </div>
 
     <!-- DIALOG POPUP: Input Token Ujian (Responsive untuk Mobile) -->
-    <q-dialog
-      v-model="tokenDialog.show"
-      persistent
-      :position="$q.screen.lt.sm ? 'bottom' : 'standard'"
-    >
-      <q-card
-        style="width: 100%; max-width: 400px; border-radius: 16px 16px 0 0"
-        :class="{ 'q-pa-sm': $q.screen.lt.sm }"
-      >
+    <q-dialog v-model="tokenDialog.show" persistent :position="$q.screen.lt.sm ? 'bottom' : 'standard'">
+      <q-card style="width: 100%; max-width: 400px; border-radius: 16px 16px 0 0"
+        :class="{ 'q-pa-sm': $q.screen.lt.sm }">
         <q-card-section class="bg-primary text-white row items-center q-py-sm">
           <div class="text-subtitle1 text-weight-bold">Konfirmasi Token</div>
           <q-space />
@@ -152,34 +135,19 @@
 
         <q-card-section class="q-pt-md">
           <div class="text-body2 q-mb-md text-grey-8">
-            Anda akan memulai ujian <strong>{{ tokenDialog.examSubject }}</strong
-            >. Masukkan token dari pengawas ruangan.
+            Anda akan memulai ujian <strong>{{ tokenDialog.examSubject }}</strong>. Masukkan token dari pengawas
+            ruangan.
           </div>
-          <q-input
-            v-model="tokenDialog.inputToken"
-            outlined
-            label="Masukkan Token"
-            mask="NNNNNN"
-            hint="Format: 6 karakter (huruf/angka)"
-            autofocus
-            class="text-uppercase"
-            @keyup.enter="submitToken"
-          >
+          <q-input v-model="tokenDialog.inputToken" outlined label="Masukkan Token" mask="NNNNNN"
+            hint="Format: 6 karakter (huruf/angka)" autofocus class="text-uppercase" @keyup.enter="submitToken">
             <template v-slot:prepend><q-icon name="vpn_key" /></template>
           </q-input>
         </q-card-section>
 
         <q-card-actions align="right" class="q-pa-md q-pt-none">
           <q-btn flat label="Batal" v-close-popup @click="resetTokenDialog" />
-          <q-btn
-            unelevated
-            color="primary"
-            label="Mulai Ujian"
-            @click="submitToken"
-            :loading="tokenVerifying"
-            class="full-width"
-            size="lg"
-          />
+          <q-btn unelevated color="primary" label="Mulai Ujian" @click="submitToken" :loading="tokenVerifying"
+            class="full-width" size="lg" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -188,6 +156,22 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+
+const showInstallBtn = ref(true)
+const deferredPrompt = ref(null)
+const installPWA = async () => {
+  if (!deferredPrompt.value) return
+  deferredPrompt.value.prompt()
+  const { outcome } = await deferredPrompt.value.userChoice
+  if (outcome === 'accepted') showInstallBtn.value = false
+  deferredPrompt.value = null
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault()
+  deferredPrompt.value = e
+  showInstallBtn.value = true
+})
+
 import { useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { useAuthStore } from '@/stores/auth'

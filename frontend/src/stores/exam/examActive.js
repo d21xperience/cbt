@@ -4,6 +4,8 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { Notify } from 'quasar'
 import { ActiveExamService } from '@/services/exam/ActiveExamService'
+import { useAuthStore } from '@/stores/auth'
+import { getQuestions, saveQuestions } from '@/utils/db'
 import { initProctoring, cleanupProctoring, setLockOverlayActive } from '@/utils/proctoring'
 
 const STORAGE_KEY = 'cbt_draft_answers'
@@ -171,11 +173,35 @@ export const useExamActiveStore = defineStore('examActive', () => {
       throw new Error('Waktu ujian sudah habis.')
     }
 
-    // 2. Fetch soal
-    const { data } = await ActiveExamService.startExam()
-    activeQuestions.value = data.questions || []
-    currentExamName.value = data.exam_title || 'CBT Engine'
-    secondsLeft.value = t?.remaining_seconds || data.remaining_seconds || 3600
+    // 2. Fetch soal (Prioritas Lokal / IndexedDB untuk Offline Mode)
+    const authStore = useAuthStore()
+    const examId = authStore.examId
+    
+    let localData = null
+    if (examId) {
+      localData = await getQuestions(examId)
+    }
+
+    if (localData && localData.questions) {
+      // Gunakan data lokal
+      activeQuestions.value = localData.questions
+      currentExamName.value = localData.exam_title || 'CBT Engine'
+      secondsLeft.value = t?.remaining_seconds || 3600
+    } else {
+      // Fallback ke API jika data lokal tidak ditemukan
+      const { data } = await ActiveExamService.startExam()
+      activeQuestions.value = data.questions || []
+      currentExamName.value = data.exam_title || 'CBT Engine'
+      secondsLeft.value = t?.remaining_seconds || data.remaining_seconds || 3600
+      
+      // Simpan ke IndexedDB agar bisa offline selanjutnya
+      if (examId) {
+        await saveQuestions(examId, {
+          questions: activeQuestions.value,
+          exam_title: currentExamName.value
+        })
+      }
+    }
 
     startCountdown()
     startFlushLoop()

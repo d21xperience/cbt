@@ -2,30 +2,14 @@
 <template>
   <q-header :elevated="elevated" class="bg-primary text-white" role="banner">
     <q-toolbar class="q-py-sm">
-      <q-btn
-        v-if="showMenuToggle"
-        flat
-        dense
-        round
-        icon="menu"
-        @click="$emit('toggle-drawer')"
-        :aria-label="menuToggleAriaLabel"
-        :aria-expanded="drawerOpen ? 'true' : 'false'"
-        aria-controls="main-drawer"
-      />
+      <q-btn v-if="showMenuToggle" flat dense round icon="menu" @click="$emit('toggle-drawer')"
+        :aria-label="menuToggleAriaLabel" :aria-expanded="drawerOpen ? 'true' : 'false'" aria-controls="main-drawer" />
       <q-toolbar-title class="text-weight-medium">
         <div class="flex items-center">
           <q-icon name="school" class="q-mr-sm" aria-hidden="true" />
           <span class="text-h6" :class="{ 'text-h5': $q.screen.gt.sm }">{{ title }}</span>
-          <q-badge
-            v-if="badge"
-            color="white"
-            text-color="primary"
-            class="q-ml-md q-px-sm"
-            rounded
-            aria-label="Role"
-            >{{ badge }}</q-badge
-          >
+          <q-badge v-if="badge" color="white" text-color="primary" class="q-ml-md q-px-sm" rounded aria-label="Role">{{
+            badge }}</q-badge>
         </div>
       </q-toolbar-title>
 
@@ -33,29 +17,16 @@
         <!-- ===== ADMIN: kontrol Mode Ujian & Tahun Ajaran (bisa buka dialog & reset) ===== -->
         <template v-if="isAdmin">
           <!-- Tombol Mode Ujian Global -->
-          <q-btn
-            flat
-            dense
-            no-caps
-            :color="academicStore.exam_mode ? 'yellow-5' : 'white'"
-            :icon="academicStore.exam_mode ? 'assignment_turned_in' : 'assignment'"
-            @click="examModeDialogOpen = true"
-            class="q-ml-sm"
-          >
+          <q-btn flat dense no-caps :color="academicStore.exam_mode ? 'orange-4' : 'white'"
+            :icon="academicStore.exam_mode ? 'assignment_turned_in' : 'assignment'" @click="examModeDialogOpen = true"
+            class="q-ml-sm">
             <div class="q-ml-xs text-caption text-weight-bold">
               {{ academicStore.exam_mode || 'Mode Ujian' }}
             </div>
           </q-btn>
           <!-- Tombol Tahun Ajaran Global -->
-          <q-btn
-            flat
-            dense
-            no-caps
-            text-color="white"
-            icon="calendar_month"
-            @click="academicDialogOpen = true"
-            :disable="academicStore.exam_mode ? true : false"
-          >
+          <q-btn flat dense no-caps text-color="white" icon="calendar_month" @click="academicDialogOpen = true"
+            :disable="academicStore.exam_mode ? true : false">
             <div class="q-ml-xs text-caption text-weight-bold">
               {{ academicStore.academic_year }} - {{ academicStore.semester }}
             </div>
@@ -63,47 +34,23 @@
         </template>
 
         <!-- ===== NON-ADMIN (siswa/proktor): chip status READ-ONLY, tidak bisa reset ===== -->
-        <template v-else>
-          <q-chip
-            v-if="academicStore.exam_mode"
-            color="yellow-5"
-            text-color="black"
-            dense
-            icon="assignment_turned_in"
-            class="q-ml-sm"
-          >
+        <!-- <template v-else>
+          <q-chip v-if="academicStore.exam_mode" color="yellow-5" text-color="black" dense icon="assignment_turned_in"
+            class="q-ml-sm">
             {{ academicStore.exam_mode }}
           </q-chip>
           <q-chip color="white" text-color="primary" dense icon="calendar_month">
             {{ academicStore.academic_year }} - {{ academicStore.semester }}
           </q-chip>
-        </template>
+        </template> -->
 
-        <q-btn
-          v-if="enableDarkMode"
-          flat
-          round
-          :icon="themeStore.dark ? 'dark_mode' : 'light_mode'"
-          @click="themeStore.toggleDark()"
-        ></q-btn>
+        <!--<q-btn v-if="enableDarkMode" flat round :icon="themeStore.dark ? 'dark_mode' : 'light_mode'"
+          @click="themeStore.toggleDark()"></q-btn>
         <slot name="actions" />
-        <q-btn
-          v-if="showNotifications"
-          flat
-          round
-          icon="notifications"
-          @click="$emit('notifications-click')"
-        >
+        <q-btn v-if="showNotifications" flat round icon="notifications" @click="$emit('notifications-click')">
           <q-badge color="red" floating>{{ notificationCount }}</q-badge>
-        </q-btn>
-        <q-btn
-          v-if="showRefresh"
-          flat
-          round
-          icon="refresh"
-          @click="$emit('refresh')"
-          :loading="isRefreshing"
-        ></q-btn>
+        </q-btn> -->
+        <q-btn v-if="showRefresh" flat round icon="refresh" @click="$emit('refresh')" :loading="isRefreshing"></q-btn>
         <q-btn flat round icon="logout" @click="$emit('logout')"></q-btn>
       </div>
     </q-toolbar>
@@ -115,22 +62,10 @@
       <q-card style="min-width: 350px">
         <q-card-section class="text-h6 bg-primary text-white">Ganti Tahun Ajaran</q-card-section>
         <q-card-section class="q-gutter-md">
-          <q-select
-            v-model="tempYear"
-            :options="academicStore.academicYearOptions"
-            label="Tahun Ajaran"
-            outlined
-            dense
-          />
-          <q-select
-            v-model="tempSemester"
-            :options="academicStore.semesterOptions"
-            label="Semester"
-            outlined
-            dense
-            emit-value
-            map-options
-          />
+          <q-select v-model="tempYear" :options="academicStore.academicYearOptions" label="Tahun Ajaran" outlined
+            dense />
+          <q-select v-model="tempSemester" :options="academicStore.semesterOptions" label="Semester" outlined dense
+            emit-value map-options />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Batal" v-close-popup />
@@ -177,34 +112,13 @@
           </q-banner>
 
           <!-- ✅ SINKRONISASI MASTER: Dinamis dari DATA REFERENSI -> Jenis Ujian -->
-          <q-select
-            v-model="tempExamMode"
-            :options="filteredExamTypes"
-            option-label="nama"
-            option-value="kode"
-            label="Pilih Tipe Ujian"
-            outlined
-            dense
-            emit-value
-            map-options
-            :disable="isSavingMode"
-          />
+          <q-select v-model="tempExamMode" :options="filteredExamTypes" option-label="nama" option-value="kode"
+            label="Pilih Tipe Ujian" outlined dense emit-value map-options :disable="isSavingMode" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Batal" color="grey-7" v-close-popup :disable="isSavingMode" />
-          <q-btn
-            flat
-            label="Matikan Mode"
-            color="negative"
-            @click="clearExamMode"
-            :loading="isSavingMode"
-          />
-          <q-btn
-            color="primary"
-            label="Simpan & Reset Data"
-            @click="confirmSaveExamMode"
-            :loading="isSavingMode"
-          />
+          <q-btn flat label="Matikan Mode" color="negative" @click="clearExamMode" :loading="isSavingMode" />
+          <q-btn color="primary" label="Simpan & Reset Data" @click="confirmSaveExamMode" :loading="isSavingMode" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -214,12 +128,12 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useQuasar } from 'quasar'
-import { useThemeStore } from '@/stores/theme'
+// import { useThemeStore } from '@/stores/theme'
 import { useAcademicStore } from '@/stores/academic'
 import { useAuthStore } from '@/stores/auth'
 import { useExamTypes } from '@/composables/admin/useExamTypes'
 import { useLessons } from '@/composables/admin/useLessons'
-const { filteredLessons } = useLessons()
+
 const isSavingMode = ref(false)
 defineProps({
   title: { type: String, required: true },
@@ -231,15 +145,21 @@ defineProps({
   enableDarkMode: { type: Boolean, default: true },
   showNotifications: { type: Boolean, default: false },
   notificationCount: { type: Number, default: 0 },
-  showRefresh: { type: Boolean, default: false },
-  isRefreshing: { type: Boolean, default: false },
+  showRefresh: { type: Boolean, default: false }, isRefreshing: { type: Boolean, default: false },
 })
 
 defineEmits(['toggle-drawer', 'notifications-click', 'refresh', 'logout'])
 
-const themeStore = useThemeStore()
+// const themeStore = useThemeStore()
 const academicStore = useAcademicStore()
 const authStore = useAuthStore()
+
+// 🛑 FIX 403: Cegah pemanggilan API Admin jika user adalah Siswa (PARTICIPANT)
+let filteredLessons = ref([])
+if (authStore.role !== 'PARTICIPANT') {
+  const lessonsHook = useLessons()
+  filteredLessons.value = lessonsHook.filteredLessons
+}
 const $q = useQuasar()
 
 // D.2: hanya ADMIN/SUPER_ADMIN yang boleh menyentuh API & kontrol admin
@@ -263,6 +183,21 @@ watch(
 const tempYear = ref(academicStore.academic_year)
 const tempSemester = ref(academicStore.semester)
 const tempExamMode = ref(academicStore.exam_mode)
+
+// ✅ BARU: Setiap dialog Tahun Ajaran dibuka → re-fetch daftar periode dari backend
+// agar opsi di dropdown selalu sinkron (termasuk setelah create/activate di page lain).
+watch(academicDialogOpen, async (v) => {
+  if (v) {
+    await academicStore.fetchPeriods()
+    tempYear.value = academicStore.academic_year
+    tempSemester.value = academicStore.semester
+  }
+})
+
+// ✅ BARU: Sinkronkan tempExamMode saat dialog dibuka (jaga-jaga store berubah di luar).
+watch(examModeDialogOpen, (v) => {
+  if (v) tempExamMode.value = academicStore.exam_mode
+})
 
 const saveAcademicPeriod = () => {
   academicStore.setPeriod(tempYear.value, tempSemester.value)

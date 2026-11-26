@@ -2,14 +2,16 @@ import Dexie from 'dexie'
 
 export const db = new Dexie('ExamCache')
 
-db.version(2).stores({
+db.version(3).stores({
   packages: 'examId, hash, lastUpdated, totalSize, downloadedSize, status',
   assets: 'examId, url, [examId+url], hash, loadedBytes, totalBytes, status',
+  questions: 'examId'
 })
 
 export const clearExamCache = async (examId) => {
   await db.packages.where('examId').equals(examId).delete()
   await db.assets.where('examId').equals(examId).delete()
+  await db.questions.where('examId').equals(examId).delete()
 }
 
 export const getPackage = async (examId) => {
@@ -52,4 +54,13 @@ export const getAssetsByExam = async (examId) => {
 
 export const deleteAssetsByExam = async (examId) => {
   await db.assets.where('examId').equals(examId).delete()
+}
+
+// [BARU] Fungsi untuk Soal Ujian
+export const getQuestions = async (examId) => {
+  return await db.questions.get({ examId })
+}
+
+export const saveQuestions = async (examId, data) => {
+  await db.questions.put({ examId, ...data })
 }
