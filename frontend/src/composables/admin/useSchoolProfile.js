@@ -1,19 +1,8 @@
 // src/composables/admin/useSchoolProfile.js
-//
-// Composable: UI orchestration untuk Profil Sekolah.
-// Responsibility:
-//   - state: profile, isEditing, form, snapshot, saving, loading, error
-//   - fetch + save
-//   - dirty check
-//   - error handling terklasifikasi
-//
-// BUKAN responsibility:
-//   - business rule
-//   - HTTP detail (delegasi ke SchoolProfileService)
-
 import { ref, computed } from 'vue'
 import { useQuasar } from 'quasar'
 import { SchoolProfileService } from '@/services/admin/SchoolProfileService'
+import { ProgramKeahlianService } from '@/services/admin/ProgramKeahlianService'
 
 const EMPTY_PROFILE = {
   nama_sekolah: '',
@@ -34,6 +23,7 @@ const EMPTY_PROFILE = {
   logo_url: '',
   kode_sekolah: '',
   program_duration_years: 3,
+  jurusan: [],
 }
 
 export function useSchoolProfile() {
@@ -44,11 +34,12 @@ export function useSchoolProfile() {
   const saving = ref(false)
   const isEditing = ref(false)
   const errorState = ref(null)
-  // null | 'endpoint_not_ready' | 'network_error' | 'server_error' | 'contract_mismatch'
-
   const profile = ref({ ...EMPTY_PROFILE })
   const form = ref({ ...EMPTY_PROFILE })
   const originalSnapshot = ref(null)
+
+  // ✅ State untuk opsi jurusan
+  const availableJurusanOptions = ref([])
 
   // ── Computed
   const isDirty = computed(() => {
@@ -58,11 +49,9 @@ export function useSchoolProfile() {
 
   const canSubmit = computed(() => {
     if (!isDirty.value) return false
-    // Nama & jenjang = identity (dikelola superadmin), tidak perlu divalidasi di sini
     return true
   })
 
-  // Derived: label jenjang untuk tampilan
   const jenjangLabel = computed(() => {
     const map = {
       SMP: 'SMP (Sekolah Menengah Pertama)',
@@ -75,9 +64,27 @@ export function useSchoolProfile() {
     return map[profile.value.jenjang] || profile.value.jenjang || '-'
   })
 
-  // ── Fetch
+  // ── Fetch Jurusan dari Platform
+  const fetchJurusanOptions = async () => {
+    try {
+      const res = await ProgramKeahlianService.getProgramKeahlian()
+      const data = res?.data?.data || res?.data || []
+      // Format untuk q-select: { label, value, bidang }
+      availableJurusanOptions.value = data.map((p) => ({
+        label: p.nama,
+        value: p.id,
+        bidang: p.bidang_nama,
+      }))
+    } catch (err) {
+      console.warn('[useSchoolProfile] Gagal mengambil data jurusan:', err)
+      availableJurusanOptions.value = []
+    }
+  }
+
+  // ── Fetch Profile
   const loadProfile = async () => {
     loading.value = true
+    await fetchJurusanOptions() // ✅ Panggil data jurusan terlebih dahulu
     try {
       const res = await SchoolProfileService.getProfile()
       const data = res?.data?.data ?? res?.data
@@ -145,13 +152,13 @@ export function useSchoolProfile() {
       saving.value = false
     }
   }
+
   // ── Logo helpers
   const LOGO_MAX_SIZE = 1 * 1024 * 1024 // 1 MB
   const LOGO_ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
   const setLogoFromFile = async (file) => {
     if (!file) return { success: false, error: 'no_file' }
-
     if (file.size > LOGO_MAX_SIZE) {
       $q.notify({
         type: 'negative',
@@ -166,7 +173,6 @@ export function useSchoolProfile() {
       })
       return { success: false, error: 'invalid_type' }
     }
-
     return new Promise((resolve) => {
       const reader = new FileReader()
       reader.onload = () => {
@@ -186,18 +192,16 @@ export function useSchoolProfile() {
   }
 
   return {
-    // state
     profile,
     form,
     loading,
     saving,
     isEditing,
     errorState,
-    // computed
     isDirty,
     canSubmit,
     jenjangLabel,
-    // actions
+    availableJurusanOptions, // ✅ Sekarang tersedia untuk template
     loadProfile,
     startEditing,
     cancelEditing,
