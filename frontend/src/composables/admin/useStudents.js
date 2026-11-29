@@ -1,9 +1,10 @@
 // src/composables/admin/useStudents.js
 import { ref, computed, onMounted, watch } from 'vue'
-import { useQuasar } from 'quasar'
+import { useQuasar, LocalStorage } from 'quasar'
 import { StudentService } from '@/services/admin/StudentService'
 import { ClassService } from '@/services/admin/ClassService'
 import { useAcademicStore } from '@/stores/academic'
+import { getCache, setCache } from '@/utils/adminCache'
 
 const EMPTY_FORM = {
   nisn: '',
@@ -16,6 +17,8 @@ const EMPTY_FORM = {
 }
 
 export function useStudents() {
+  const getCacheKey = () => `admin_students_${academicStore.active_period_id || 'default'}`
+  const getClassesCacheKey = () => `admin_classes_${academicStore.active_period_id || 'default'}`
   const academicStore = useAcademicStore()
   const $q = useQuasar()
 
@@ -99,34 +102,77 @@ export function useStudents() {
 
   const importValidCount = computed(() => importPreview.value.filter((p) => !p._error).length)
 
-  // ── Fetch
-  const loadStudents = async () => {
-    loading.value = true
+  // ── Fetch (Cache-Aside Pattern)
+  const loadStudents = async (forceRefresh = false) => {
+    const cacheKey = getCacheKey()
+
+    // 1. Baca dari Cache
+    if (!forceRefresh) {
+      const cached = getCache(cacheKey)
+      if (cached && Array.isArray(cached)) {
+        students.value = cached
+        loading.value = false // UI langsung tampil
+        
+        // 🛑 OPTIMASI: Jika cache masih baru (TTL 5 menit), batalkan request API
+        const raw = LocalStorage.getItem(`cbt_cache_${cacheKey}`)
+        if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
+          return // Hentikan eksekusi, tidak perlu tembak API
+        }
+      } else {
+        loading.value = true
+      }
+    } else {
+      loading.value = true
+    }
+
+    // 2. Sinkronisasi Background (API)
     try {
       const res = await StudentService.list({ academic_period_id: academicStore.active_period_id })
       const data = res?.data?.data ?? res?.data
+      
       if (!Array.isArray(data)) {
         errorState.value = 'contract_mismatch'
         return
       }
+      
       students.value = data
+      setCache(cacheKey, data) // Simpan ke local storage
       errorState.value = null
     } catch (err) {
       const status = err?.response?.status
       if (status === 404) errorState.value = 'endpoint_not_ready'
       else if (!err.response) errorState.value = 'network_error'
       else errorState.value = 'server_error'
-      students.value = []
+      
+      // Jika API gagal tapi ada cache, biarkan cache tampil
+      if (students.value.length === 0) {
+        students.value = []
+      }
       console.warn('[useStudents] loadStudents failed:', status, err?.message)
     } finally {
       loading.value = false
     }
   }
 
-  const loadClasses = async () => {
+  const loadClasses = async (forceRefresh = false) => {
+    const cacheKey = getClassesCacheKey()
+    
+    if (!forceRefresh) {
+      const cached = getCache(cacheKey)
+      if (cached && Array.isArray(cached)) {
+        classes.value = cached
+        // Cek TTL
+        const raw = LocalStorage.getItem(`cbt_cache_${cacheKey}`)
+        if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
+          return // Cache masih baru, tidak perlu API
+        }
+      }
+    }
+
     try {
       const res = await ClassService.list({ academic_period_id: academicStore.active_period_id })
       classes.value = Array.isArray(res?.data?.data) ? res.data.data : []
+      setCache(cacheKey, classes.value)
     } catch (err) {
       console.warn('[useStudents] loadClasses failed:', err?.message)
     }
@@ -179,6 +225,7 @@ export function useStudents() {
         const idx = students.value.findIndex((s) => s.id === editingId.value)
         if (idx !== -1) {
           students.value[idx] = { ...students.value[idx], ...(res?.data?.data || payload) }
+          setCache(getCacheKey(), students.value) // Update Cache
         }
         $q.notify({ type: 'positive', message: 'Siswa diperbarui.' })
       } else {
@@ -186,8 +233,9 @@ export function useStudents() {
         const created = res?.data?.data
         if (created && typeof created === 'object') {
           students.value = [created, ...students.value]
+          setCache(getCacheKey(), students.value) // Update Cache
         } else {
-          await loadStudents()
+          await loadStudents(true)
         }
         $q.notify({ type: 'positive', message: 'Siswa ditambahkan.' })
       }
@@ -210,6 +258,7 @@ export function useStudents() {
     try {
       await StudentService.remove(row.id)
       students.value = students.value.filter((s) => s.id !== row.id)
+      setCache(getCacheKey(), students.value) // Update Cache
       $q.notify({ type: 'positive', message: 'Siswa dihapus.' })
       return true
     } catch (err) {
@@ -300,7 +349,7 @@ export function useStudents() {
       const res = await StudentService.confirmImport(valid)
       const count = res?.data?.imported_count ?? valid.length
       $q.notify({ type: 'positive', message: `${count} siswa berhasil diimport.` })
-      await loadStudents()
+      await loadStudents(true) // Paksa refresh API untuk dapat data terbaru
       closeImportDialog()
       return { success: true }
     } catch (err) {

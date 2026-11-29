@@ -2,6 +2,7 @@
 import { AuthService } from '@/services/AuthService'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import { LocalStorage } from 'quasar'
+import { clearAllCache } from '@/utils/adminCache'
 import { useAcademicStore } from '@/stores/academic'
 
 const normalizeRole = (role) => String(role || '').toUpperCase()
@@ -118,9 +119,10 @@ export const useAuthStore = defineStore('auth', {
         'cbt_exam_id',
         'cbt_exam_token',
         'cbt_exam_mode',
-        'cbt_academic_context', // ✅ Tambahan: bersihkan juga context akademik saat logout
+        'cbt_academic_context',
       ]
       keysToRemove.forEach((key) => LocalStorage.remove(key))
+      clearAllCache()
 
       this.token = null
       this.cbtExamToken = null

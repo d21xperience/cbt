@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { getCache, setCache } from '@/utils/adminCache'
 import { LocalStorage } from 'quasar'
 import { AcademicPeriodService } from '@/services/admin/AcademicPeriodService'
 import { ExamModeService } from '@/services/admin/ExamModeService'
@@ -58,19 +59,41 @@ export const useAcademicStore = defineStore('academic', {
       })
     },
 
-    async fetchPeriods() {
+    async fetchPeriods(forceRefresh = false) {
+      const cacheKey = 'academic_periods'
+
+      // 1. Coba baca dari cache
+      if (!forceRefresh) {
+        const cached = getCache(cacheKey)
+        if (cached && Array.isArray(cached) && cached.length > 0) {
+          this.periods = cached
+          const active = this.periods.find((p) => p?.is_active === true)
+          if (active) this.setPeriod(active.academic_year, active.semester, active.id)
+          
+          // Jika TTL belum habis, batalkan request API
+          const raw = LocalStorage.getItem(`cbt_cache_${cacheKey}`)
+          if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
+            return { success: true, count: this.periods.length, fromCache: true }
+          }
+        }
+      }
+
+      // 2. Sinkronisasi ke API
       try {
         const res = await AcademicPeriodService.list()
         const data = res?.data?.data ?? res?.data
         this.periods = Array.isArray(data) ? data : []
+        
         const active = this.periods.find((p) => p?.is_active === true)
         if (active) {
           this.setPeriod(active.academic_year, active.semester, active.id)
         }
+        
+        setCache(cacheKey, this.periods)
         return { success: true, count: this.periods.length }
       } catch (err) {
         console.warn('[AcademicStore] fetchPeriods failed:', err?.message)
-        this.periods = []
+        if (this.periods.length === 0) this.periods = []
         return {
           success: false,
           message: err?.response?.data?.error || 'Gagal memuat periode akademik',
@@ -83,9 +106,52 @@ export const useAcademicStore = defineStore('academic', {
     },
 
     // ✅ PERBAIKAN: Tambahkan await dan pastikan selalu return object
-    async setExamMode(mode) {
+
+    async fetchExamMode(forceRefresh = false) {
+      const cacheKey = 'exam_mode'
+
+      // 1. Coba baca dari cache
+      if (!forceRefresh) {
+        const cached = getCache(cacheKey)
+        if (cached !== null && cached !== undefined) {
+          this.exam_mode = cached
+          if (cached) LocalStorage.set(EXAM_MODE_KEY, cached)
+          else LocalStorage.remove(EXAM_MODE_KEY)
+          
+          const raw = LocalStorage.getItem(`cbt_cache_${cacheKey}`)
+          if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
+            return { success: true, fromCache: true }
+          }
+        }
+      }
+
+      // 2. Sinkronisasi ke API
       try {
-        const result = await this.resetParticipant(mode)
+        const res = await ExamModeService.getExamMode()
+        const mode = res.data?.data?.mode || ''
+        this.exam_mode = mode
+        
+        if (mode) {
+          LocalStorage.set(EXAM_MODE_KEY, mode)
+        } else {
+          LocalStorage.remove(EXAM_MODE_KEY)
+        }
+        
+        setCache(cacheKey, mode)
+        return { success: true }
+      } catch (err) {
+        console.warn('[AcademicStore] fetchExamMode failed:', err?.message)
+        return { success: false }
+      }
+    },
+
+    async initAcademicState() {
+      await this.fetchPeriods()
+      await this.fetchExamMode()
+    },
+    async setExamMode(mode, reset = false) {
+      try {
+        const result = await this.resetParticipant(mode, reset)
         return result
       } catch (error) {
         console.error('[AcademicStore] Failed to toggle exam mode:', error)
@@ -97,9 +163,9 @@ export const useAcademicStore = defineStore('academic', {
     },
 
     // ✅ PERBAIKAN: Tambahkan try-catch agar error jaringan tertangkap rapi
-    async resetParticipant(mode) {
+    async resetParticipant(mode, reset = false) {
       try {
-        const res = await ExamModeService.toggleExamMode(mode, this.active_period_id)
+        const res = await ExamModeService.toggleExamMode(mode, this.active_period_id, reset)
         if (res.data.status === 'ok') {
           this.exam_mode = mode
           if (mode) {
@@ -107,14 +173,15 @@ export const useAcademicStore = defineStore('academic', {
           } else {
             LocalStorage.remove(EXAM_MODE_KEY)
           }
+          setCache('exam_mode', mode) // Update Cache
           return { success: true, message: res.data.message }
         } else {
           return { success: false, message: res.data.error || 'Gagal mereset data peserta' }
         }
       } catch (error) {
-        return { 
-          success: false, 
-          message: error.response?.data?.error || 'Terjadi kesalahan jaringan saat mereset data' 
+        return {
+          success: false,
+          message: error.response?.data?.error || 'Terjadi kesalahan jaringan saat mereset data',
         }
       }
     },
