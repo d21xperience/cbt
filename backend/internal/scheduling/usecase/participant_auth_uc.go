@@ -1,7 +1,7 @@
 package usecase
 
 import (
-	"context"
+"context"
 	"errors"
 
 	"cbt-engine-service/internal/crypto"
@@ -26,7 +26,7 @@ func NewParticipantAuthUseCase(repo *repository.CredentialsDB, c *crypto.Cipher)
 }
 
 // Login — validasi username/password, return info peserta + exam_ids
-func (uc *ParticipantAuthUseCase) Login(ctx context.Context, username, password string) (*domain.ParticipantAuthResult, error) {
+func (uc *ParticipantAuthUseCase) Login(ctx context.Context, username, password string, examMode string) (*domain.ParticipantAuthResult, error) {
 	cred, err := uc.credRepo.FindByUsername(ctx, username)
 	if err != nil {
 		return nil, err
@@ -42,7 +42,23 @@ func (uc *ParticipantAuthUseCase) Login(ctx context.Context, username, password 
 		return nil, ErrCredentialExpired
 	}
 
-	plain, err := uc.cipher.Decrypt(cred.PasswordEnc, cred.PasswordIV)
+	// ✅ MULTI-PASSWORD: Cek Mode Ujian dari Context
+	// examMode already provided as parameter
+	var enc, iv []byte
+	switch examMode {
+	case "UTS":
+		enc, iv = cred.PasswordUTSEnc, cred.PasswordUTSIV
+	case "UH":
+		enc, iv = cred.PasswordUHEnc, cred.PasswordUHIV
+	default:
+		enc, iv = cred.PasswordEnc, cred.PasswordIV
+	}
+
+	if len(enc) == 0 {
+		enc, iv = cred.PasswordEnc, cred.PasswordIV
+	}
+
+	plain, err := uc.cipher.Decrypt(enc, iv)
 	if err != nil {
 		return nil, ErrInvalidCredential
 	}
@@ -51,14 +67,14 @@ func (uc *ParticipantAuthUseCase) Login(ctx context.Context, username, password 
 	}
 
 	// ✅ FIX: dapatkan participant_id (UUID) juga
-	participantID, examIDs, name, rombel, err := uc.credRepo.GetEligibleExamsByNISN(ctx, cred.NISN)
+	participantID, examIDs, name, rombel, err := uc.credRepo.GetEligibleExamsByNIS(ctx, cred.NIS)
 	if err != nil {
 		return nil, err
 	}
 
 	return &domain.ParticipantAuthResult{
 		ParticipantID: participantID, // ← NEW
-		NISN:          cred.NISN,
+		NIS:           cred.NIS,
 		FullName:      name,
 		RombelName:    rombel,
 		ExamIDs:       examIDs,

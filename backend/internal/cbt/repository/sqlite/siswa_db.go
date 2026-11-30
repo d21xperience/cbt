@@ -18,6 +18,7 @@ type SiswaDB struct {
 func NewSiswaDB(db *sql.DB) *SiswaDB {
 	return &SiswaDB{DB: db}
 }
+
 func (r *SiswaDB) getActivePeriodID(ctx context.Context) string {
 	var id string
 	err := r.DB.QueryRowContext(ctx,
@@ -28,6 +29,16 @@ func (r *SiswaDB) getActivePeriodID(ctx context.Context) string {
 		return ""
 	}
 	return id
+}
+
+// 🛑 FUNGSI BARU: Ambil mode ujian dari database jika header kosong
+func (r *SiswaDB) GetActiveExamMode(ctx context.Context) string {
+	var mode string
+	err := r.DB.QueryRowContext(ctx, `SELECT value FROM tenant_settings WHERE key = 'exam_mode' LIMIT 1`).Scan(&mode)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(mode)
 }
 
 const siswaCols = `id, nis, COALESCE(nisn, '') AS nisn, nama, jenis_kelamin, COALESCE(tanggal_lahir, '') AS tanggal_lahir, photo_url, created_at, updated_at`
@@ -70,19 +81,16 @@ func (r *SiswaDB) List(ctx context.Context, f domain.SiswaFilter) ([]domain.Sisw
 
 	args := []any{periodID}
 
-	// Filter Kelas (jika dipilih dari dropdown)
 	if f.KelasID != "" {
 		q += ` AND cm.class_id = ?`
 		args = append(args, f.KelasID)
 	}
 
-	// ✅ Filter Tingkat (jika dipilih dari dropdown)
 	if f.Tingkat != "" {
 		q += ` AND c.tingkat = ?`
 		args = append(args, f.Tingkat)
 	}
 
-	// Filter Search (Nama/NIS/NISN)
 	if f.Search != "" {
 		q += ` AND (s.nama LIKE ? OR s.nis LIKE ? OR COALESCE(s.nisn,'') LIKE ?)`
 		like := "%" + f.Search + "%"
@@ -102,7 +110,6 @@ func (r *SiswaDB) List(ctx context.Context, f domain.SiswaFilter) ([]domain.Sisw
 		var s domain.Siswa
 		var photoURL sql.NullString
 
-		// Scan manual 10 kolom sesuai SELECT di atas
 		if err := rows.Scan(
 			&s.ID, &s.NIS, &s.NISN, &s.Nama, &s.JenisKelamin, &s.TanggalLahir,
 			&photoURL, &s.KelasID, &s.KelasNama, &s.Tingkat,
@@ -157,20 +164,8 @@ func (r *SiswaDB) ExistsNISN(ctx context.Context, nisn string) (bool, error) {
 
 func (r *SiswaDB) Create(ctx context.Context, s *domain.Siswa) error {
 	var classPeriodID string
-	// if s.KelasID != "" {
-	// 	if err := r.DB.QueryRowContext(ctx,
-	// 		`SELECT COALESCE(academic_period_id, '') FROM classes WHERE id = ?`,
-	// 		s.KelasID,
-	// 	).Scan(&classPeriodID); err != nil {
-	// 		return fmt.Errorf("lookup class period: %w", err)
-	// 	}
-	// 	if classPeriodID == "" {
-	// 		return fmt.Errorf("class %s has no academic_period_id", s.KelasID)
-	// 	}
-	// }
 	periodID := classPeriodID
 	if periodID == "" {
-		// fallback: hanya untuk siswa tanpa kelas (jarang, tapi aman)
 		periodID = r.getActivePeriodID(ctx)
 	}
 
@@ -181,8 +176,8 @@ func (r *SiswaDB) Create(ctx context.Context, s *domain.Siswa) error {
 	defer tx.Rollback()
 
 	const q = `INSERT INTO siswa
-            (id, nis, nisn, nama, jenis_kelamin, tanggal_lahir,  photo_url)
-            VALUES (?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?)`
+		(id, nis, nisn, nama, jenis_kelamin, tanggal_lahir,  photo_url)
+		VALUES (?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?)`
 	if _, err = tx.ExecContext(ctx, q,
 		s.ID, s.NIS, s.NISN, s.Nama, s.JenisKelamin, s.TanggalLahir,
 		s.PhotoURL,
@@ -193,9 +188,9 @@ func (r *SiswaDB) Create(ctx context.Context, s *domain.Siswa) error {
 	if s.KelasID != "" {
 		cmID := fmt.Sprintf("cm-%s-%s", s.ID, periodID)
 		if _, err = tx.ExecContext(ctx, `
-            INSERT INTO class_members
-                (id, siswa_id, class_id, academic_period_id, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+		INSERT INTO class_members
+			(id, siswa_id, class_id, academic_period_id, is_active, created_at, updated_at)
+		VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
 			cmID, s.ID, s.KelasID, periodID,
 		); err != nil {
 			return err
@@ -206,16 +201,13 @@ func (r *SiswaDB) Create(ctx context.Context, s *domain.Siswa) error {
 }
 
 func (r *SiswaDB) Update(ctx context.Context, s *domain.Siswa) error {
-	// ✅ PENTING: Ambil periodID SEBELUM BeginTx (hindari deadlock)
 	periodID := r.getActivePeriodID(ctx)
-
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	// Detect class change
 	var oldClassID string
 	_ = tx.QueryRowContext(ctx, `SELECT kelas_id FROM siswa WHERE id = ?`, s.ID).Scan(&oldClassID)
 
@@ -232,15 +224,12 @@ func (r *SiswaDB) Update(ctx context.Context, s *domain.Siswa) error {
 		return err
 	}
 
-	// Jika kelas berubah, simpan history
 	if s.KelasID != "" && s.KelasID != oldClassID {
-		// Non-aktifkan baris lama
 		_, _ = tx.ExecContext(ctx,
 			`UPDATE class_members SET is_active = 0, moved_at = CURRENT_TIMESTAMP WHERE siswa_id = ? AND academic_period_id = ? AND is_active = 1`,
 			s.ID, periodID,
 		)
 
-		// Insert baris baru
 		cmID := fmt.Sprintf("cm-%s-%s-%d", s.ID, periodID, time.Now().UnixNano())
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO class_members (id, siswa_id, class_id, academic_period_id, is_active) VALUES (?, ?, ?, ?, 1)`,
@@ -259,7 +248,6 @@ func (r *SiswaDB) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-// Count — untuk dashboard stats.
 func (r *SiswaDB) Count(ctx context.Context, status string) (int, error) {
 	q := `SELECT COUNT(1) FROM siswa`
 	args := []any{}
@@ -272,19 +260,11 @@ func (r *SiswaDB) Count(ctx context.Context, status string) (int, error) {
 	return n, err
 }
 
-// BulkCreate — untuk import CSV (single transaction).
-// BulkCreate — untuk import CSV (single transaction, atomik).
-// Alur: siswa + class_members dalam satu TX.
-// - Resolve active period di dalam repo (Q1: signature tetap).
-// - Skip total baris tanpa KelasID (Q2b).
-// - Skip duplicate NIS via ON CONFLICT (Q5) + safety net UNIQUE.
-// - UPSERT class_members: jika sudah aktif di period sama, UPDATE kelasnya (Q3).
 func (r *SiswaDB) BulkCreate(ctx context.Context, list []domain.Siswa) (int, error) {
 	if len(list) == 0 {
 		return 0, nil
 	}
 
-	// Resolve active period SEBELUM BeginTx (hindari lock/deadlock, sama pola Update()).
 	periodID := r.getActivePeriodID(ctx)
 	if periodID == "" {
 		return 0, fmt.Errorf("bulk_create: tidak ada academic_period aktif")
@@ -296,7 +276,6 @@ func (r *SiswaDB) BulkCreate(ctx context.Context, list []domain.Siswa) (int, err
 	}
 	defer tx.Rollback()
 
-	// Prepared: INSERT siswa. Skip duplicate NIS (Q5).
 	stmtSiswa, err := tx.PrepareContext(ctx, `INSERT INTO siswa
 		(id, nis, nisn, nama, jenis_kelamin, tanggal_lahir, photo_url)
 		VALUES (?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), NULLIF(?, ''))
@@ -306,7 +285,6 @@ func (r *SiswaDB) BulkCreate(ctx context.Context, list []domain.Siswa) (int, err
 	}
 	defer stmtSiswa.Close()
 
-	// Prepared: UPSERT class_members (Q3: update kelas jika sudah ada aktif di period sama).
 	stmtCM, err := tx.PrepareContext(ctx, `INSERT INTO class_members
 		(id, siswa_id, class_id, academic_period_id, is_active, created_at, updated_at)
 		VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -319,7 +297,6 @@ func (r *SiswaDB) BulkCreate(ctx context.Context, list []domain.Siswa) (int, err
 
 	count := 0
 	for _, s := range list {
-		// Q2b: skip total siswa tanpa kelas.
 		if s.KelasID == "" {
 			continue
 		}
@@ -329,19 +306,16 @@ func (r *SiswaDB) BulkCreate(ctx context.Context, list []domain.Siswa) (int, err
 			s.PhotoURL,
 		)
 		if err != nil {
-			// Safety net (Q5): skip duplicate (nis/nisn unique constraint).
 			if strings.Contains(err.Error(), "UNIQUE") {
 				continue
 			}
 			return count, fmt.Errorf("insert siswa %s: %w", s.NIS, err)
 		}
 
-		// NIS sudah ada (DO NOTHING) → RowsAffected=0 → skip class_members.
 		if n, _ := res.RowsAffected(); n == 0 {
 			continue
 		}
 
-		// cmID deterministik (idempoten), sama pola dengan Create().
 		cmID := fmt.Sprintf("cm-%s-%s", s.ID, periodID)
 		if _, err := stmtCM.ExecContext(ctx, cmID, s.ID, s.KelasID, periodID); err != nil {
 			return count, fmt.Errorf("insert class_members %s: %w", s.NIS, err)

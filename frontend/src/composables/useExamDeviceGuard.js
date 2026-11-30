@@ -34,7 +34,11 @@ export function useExamDeviceGuard(options = {}) {
 
   const releaseWakeLock = async () => {
     if (!wakeLockRef) return
-    try { await wakeLockRef.release() } catch {}
+    try {
+      await wakeLockRef.release()
+    } catch (err) {
+      console.log(err)
+    }
     wakeLockRef = null
     wakeLockActive.value = false
   }
@@ -47,13 +51,18 @@ export function useExamDeviceGuard(options = {}) {
       await screen.orientation.lock('portrait')
       orientationLocked.value = true
     } catch (err) {
+      console.log(err)
       orientationLocked.value = false
     }
   }
 
   const unlockOrientation = () => {
     if (typeof screen === 'undefined' || !screen.orientation?.unlock) return
-    try { screen.orientation.unlock() } catch {}
+    try {
+      screen.orientation.unlock()
+    } catch (e) {
+      console.log(e)
+    }
   }
 
   // ── HANDLERS (ANTI-CHEAT)
@@ -66,7 +75,8 @@ export function useExamDeviceGuard(options = {}) {
   }
 
   const handleBlur = () => {
-    if (onViolation) onViolation('WINDOW_BLUR', 'Aplikasi kehilangan fokus (split-screen / notifikasi)')
+    if (onViolation)
+      onViolation('WINDOW_BLUR', 'Aplikasi kehilangan fokus (split-screen / notifikasi)')
   }
 
   const handleContextMenu = (e) => {

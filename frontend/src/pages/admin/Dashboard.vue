@@ -6,9 +6,10 @@
       Dashboard Admin
     </div>
 
-    <!-- Statistik Cards (tetap sama) -->
-    <div class="row q-col-gutter-md q-mb-lg">
-      <div class="col-12 col-sm-6 col-md-3">
+    <!-- Statistik Cards -->
+    <div class="row q-col-gutter-md q-mb-lg justify-center">
+      <!-- 1. Total Peserta -->
+      <div class="col-12 col-sm-6 col-md-4 col-lg-2">
         <q-card class="stat-card">
           <q-card-section class="bg-primary text-white">
             <div class="row items-center">
@@ -22,7 +23,8 @@
         </q-card>
       </div>
 
-      <div class="col-12 col-sm-6 col-md-3">
+      <!-- 2. Total Ujian -->
+      <div class="col-12 col-sm-6 col-md-4 col-lg-2">
         <q-card class="stat-card">
           <q-card-section class="bg-teal text-white">
             <div class="row items-center">
@@ -36,7 +38,8 @@
         </q-card>
       </div>
 
-      <div class="col-12 col-sm-6 col-md-3">
+      <!-- 3. Sesi Aktif -->
+      <div class="col-12 col-sm-6 col-md-4 col-lg-2">
         <q-card class="stat-card">
           <q-card-section class="bg-orange text-white">
             <div class="row items-center">
@@ -50,7 +53,8 @@
         </q-card>
       </div>
 
-      <div class="col-12 col-sm-6 col-md-3">
+      <!-- 4. Ujian Selesai -->
+      <div class="col-12 col-sm-6 col-md-4 col-lg-2">
         <q-card class="stat-card">
           <q-card-section class="bg-positive text-white">
             <div class="row items-center">
@@ -58,6 +62,21 @@
               <div class="q-ml-md">
                 <div class="text-h4">{{ adminStore.stats.completedExams }}</div>
                 <div class="text-caption">Ujian Selesai</div>
+              </div>
+            </div>
+          </q-card-section>
+        </q-card>
+      </div>
+
+      <!-- 5. Total Soal (BARU) -->
+      <div class="col-12 col-sm-6 col-md-4 col-lg-2">
+        <q-card class="stat-card">
+          <q-card-section class="bg-purple text-white">
+            <div class="row items-center">
+              <q-icon name="help_outline" size="40px" />
+              <div class="q-ml-md">
+                <div class="text-h4">{{ adminStore.stats.totalQuestions }}</div>
+                <div class="text-caption">Total Soal</div>
               </div>
             </div>
           </q-card-section>
@@ -88,7 +107,7 @@
       </q-card-section>
     </q-card>
 
-    <!-- Riwayat Sync Terakhir (tetap sama) -->
+    <!-- Riwayat Sync Terakhir -->
     <q-card>
       <q-card-section>
         <div class="text-h6 q-mb-md">Riwayat Sync Terakhir</div>
@@ -142,27 +161,6 @@ const formatDate = (iso) => {
     timeStyle: 'short',
   })
 }
-
-// const confirmResetMock = () => {
-//   $q.dialog({
-//     title: 'Reset Mock Data',
-//     message: 'Reset semua data mock ke state awal?<br><br>Ini akan mengembalikan:<br>• Sessions ke 3 data awal<br>• Warning counter ke 0<br><br><i>Berguna untuk testing berulang.</i>',
-//     html: true,
-//     cancel: { label: 'Batal', flat: true },
-//     ok: { label: 'Ya, Reset', color: 'warning', flat: true },
-//     persistent: true
-//   }).onOk(() => {
-//     resetMockData()
-//     $q.notify({
-//       type: 'positive',
-//       message: 'Mock data berhasil di-reset!'
-//     })
-//     // Refresh data
-//     adminStore.fetchDashboardStats()
-//     adminStore.fetchSyncHistory()
-//   })
-// }
-
 onMounted(async () => {
   try {
     loadingHistory.value = true

@@ -10,7 +10,7 @@
           Pemetaan distribusi waktu ujian berdasarkan Pembelajaran.
         </div>
       </div>
-      <!-- ✅ FITUR BARU: Tombol Sync Mapel -->
+      <!-- ✅ Tombol Sync Mapel -->
       <div class="row q-gutter-sm">
         <q-btn
           color="secondary"
@@ -22,6 +22,18 @@
         />
       </div>
     </div>
+
+    <!-- ✅ FITUR BARU: Filter Tingkat & Kelas -->
+    <q-card flat bordered class="bg-white q-mb-md">
+      <q-card-section class="row q-col-gutter-sm items-center">
+        <div class="col-12 col-md-3">
+          <q-select v-model="filterTingkat" :options="['10', '11', '12']" label="Filter Tingkat" outlined dense clearable />
+        </div>
+        <div class="col-12 col-md-3">
+          <q-select v-model="filterKelas" :options="classOptions" option-value="value" option-label="label" label="Filter Kelas" outlined dense clearable emit-value map-options />
+        </div>
+      </q-card-section>
+    </q-card>
 
     <q-card flat bordered class="bg-white">
       <q-table :rows="schedules" :columns="columns" row-key="id" flat :loading="loading"
@@ -126,7 +138,10 @@ const {
   submitForm,
   deleteSchedule,
   publishSchedule,
-  syncSchedules, // ✅ IMPORT FUNGSI BARU
+  syncSchedules,
+  filterTingkat,
+  filterKelas,
+  classOptions
 } = useExamSchedules()
 
 const columns = [
@@ -160,7 +175,6 @@ const confirmPublish = (row) => {
   }).onOk(() => publishSchedule(row))
 }
 
-// ✅ FUNGSI KONFIRMASI SYNC
 const confirmSync = () => {
   $q.dialog({
     title: 'Sync Mata Pelajaran',

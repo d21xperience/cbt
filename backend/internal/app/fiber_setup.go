@@ -82,7 +82,7 @@ func setupCORS(app *fiber.App, cfg config.Config) {
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     strings.Join(cleaned, ","),
 		AllowCredentials: true,
-		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Request-ID, X-Tenant-Slug",
+		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Request-ID, X-Tenant-Slug, X-Exam-Mode, X-Academic-Period",
 		AllowMethods:     "GET, POST, PUT, DELETE, OPTIONS",
 		ExposeHeaders:    "X-Request-ID",
 		MaxAge:           3600,

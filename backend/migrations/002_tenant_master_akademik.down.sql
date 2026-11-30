@@ -8,3 +8,4 @@ DROP TABLE IF EXISTS lessons;
 
 DROP TABLE IF EXISTS proctor_assignments;
 DROP TABLE IF EXISTS participant_credentials;
+DROP TABLE IF EXISTS jurusan;

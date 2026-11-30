@@ -1,20 +1,16 @@
-// Package domain — entity Siswa (master data siswa per tenant).
-// BCR-1: source = Frontend mock F0.5a-2 / F1a-1.
 package domain
 
-import "errors"
-
-var (
-	ErrSiswaNotFound       = errors.New("siswa_not_found")
-	ErrSiswaNISDuplicated  = errors.New("nis_taken")
-	ErrSiswaNISNDuplicated = errors.New("nisn_taken")
-	ErrSiswaInvalidInput   = errors.New("invalid_input")
+import (
+	"errors"
 )
 
-// Siswa — entity master siswa (tabel `siswa`, migration 000018).
-// JSON tag MATCH frontend mock (studentsData.js).
-// Catatan: ExamPassword TIDAK disimpan di tabel siswa —
-// di-decrypt dari participant_credentials saat read (Opsi A).
+var (
+	ErrSiswaNotFound       = errors.New("siswa tidak ditemukan")
+	ErrSiswaInvalidInput   = errors.New("input siswa tidak valid")
+	ErrSiswaNISDuplicated  = errors.New("nis sudah terdaftar")
+	ErrSiswaNISNDuplicated = errors.New("nisn sudah terdaftar")
+)
+
 type Siswa struct {
 	ID           string  `json:"id"`
 	NIS          string  `json:"nis"`
@@ -42,4 +38,5 @@ type SiswaFilter struct {
 	AcademicYear     string
 	Semester         string
 	AcademicPeriodID string
+	ExamMode         string // UTS, UAS, UH, SIM
 }

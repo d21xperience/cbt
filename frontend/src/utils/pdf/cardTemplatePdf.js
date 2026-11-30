@@ -6,12 +6,17 @@ if (pdfFonts?.pdfMake?.vfs) pdfMake.vfs = pdfFonts.pdfMake.vfs
 else if (pdfFonts?.vfs) pdfMake.vfs = pdfFonts.vfs
 
 const COLS = 2
-const ROWS = 5
-const PER_PAGE = COLS * ROWS
+const ROWS = 4
 const H_GAP = 8
 const V_GAP = 4
 
-const CARD_HEIGHT_PT = 153.01
+// ====== UKURAN KARTU (FIXED) ======
+// Diatur lewat settings.card_width / settings.card_height (mm). Jika kosong, pakai default ini.
+const DEFAULT_CARD_W_PT = 242.6 // ± 85,6 mm
+const DEFAULT_CARD_H_PT = 153.01 // ± 54 mm
+const mm2pt = (mm) => (mm || 0) * 2.83465
+const HEADER_H = 40 // tinggi bagian header kartu depan (pt)
+const BODY_H = 48 // tinggi bagian data peserta kartu depan (pt)
 
 // [REVISI] Tinggi halaman (pt) untuk menghitung jarak antar baris secara otomatis
 const PAGE_HEIGHTS = {
@@ -21,7 +26,12 @@ const PAGE_HEIGHTS = {
   LETTER: 792,
   LEGAL: 1008,
   FOLIO: 936,
+  F4: 935.43, // 215 x 330 mm
 }
+
+// pdfmake tidak punya ukuran bawaan F4, jadi dipetakan ke ukuran kustom (pt)
+const CUSTOM_PAGE_SIZES = { F4: { width: 609.45, height: 935.43 } }
+const resolvePageSize = (size) => CUSTOM_PAGE_SIZES[String(size).toUpperCase()] || size
 const getPageHeight = (size, orientation) => {
   let w = 595.28
   let h = 841.89
@@ -91,12 +101,14 @@ const shortCardNumber = (cardNumber) => {
 }
 
 export const buildQrUrl = (tenant, qrToken) => {
+  // Gunakan origin aktif (misal: https://smkpasja.ujian.pw)
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
       : `https://${tenant}.ujian.pw`
 
-  return `${origin}/#/auth/qr/${qrToken}`
+  // Format URL standar untuk Vue Hash Router (Quasar):
+  return `${origin}/?tenant=${tenant}#/auth/qr/${qrToken}`
 }
 
 export const buildSignatureQrUrl = (tenant, cardNumber, sigToken) => {
@@ -144,6 +156,7 @@ const buildLogoCell = (school) => {
 }
 
 const buildHeaderRow = (card, school, examModeLabel, settings) => {
+  // [REVISI] Tahun ajaran (opsional) ditampilkan di bawah nama ujian bila tersedia
   const tahunAjaran = settings.tahun_ajaran || school.tahun_ajaran || ''
   const labelUjian = tahunAjaran
     ? `${examModeLabel || 'Ujian'} ${tahunAjaran}`
@@ -156,9 +169,10 @@ const buildHeaderRow = (card, school, examModeLabel, settings) => {
         width: '*',
         stack: [
           { text: 'KARTU LOGIN', fontSize: 7, bold: true, alignment: 'center' },
+          // [REVISI] Nama ujian dibuat tebal agar beda tingkat dengan nama sekolah
           { text: labelUjian, fontSize: 7.5, bold: true, alignment: 'center', color: '#333' },
           {
-            text: school.jenjang + ' ' + school.nama.toUpperCase() || 'SEKOLAH',
+            text: `${school.jenjang || ''} ${(school.nama || 'SEKOLAH').toUpperCase()}`.trim(),
             fontSize: 8,
             bold: true,
             alignment: 'center',
@@ -189,6 +203,8 @@ const buildHeaderRow = (card, school, examModeLabel, settings) => {
   }
 }
 
+// [REVISI] Username & password diperbesar + ditebalkan, ditaruh dalam kotak abu-abu
+// agar mudah dibaca peserta. Ditambah catatan kerahasiaan password.
 const buildBodyRow = (card) => ({
   stack: [
     { text: `Nama Peserta : ${card.student_name}`, fontSize: 7, bold: true },
@@ -250,7 +266,11 @@ const buildBodyRow = (card) => ({
   margin: [3, 3, 3, 3],
 })
 
-const buildFooterRow = (card, school, settings) => {
+const buildFooterRow = (card, school, settings, footerH) => {
+  // Ukuran QR menyesuaikan sisa tinggi footer (maks 50 pt)
+  const qrSize = Math.max(30, Math.min(50, footerH - 14))
+  // [REVISI] Foto hanya ditampilkan jika datanya ada (atau jika dipaksa lewat settings).
+  // Jika tidak ada foto, kotak kosong tidak dicetak.
   const hasPhoto = !!card.student_photo_url && settings.show_photo !== false
   const fotoWidth = hasPhoto ? 34 : 3
 
@@ -263,10 +283,14 @@ const buildFooterRow = (card, school, settings) => {
       }
     : { width: fotoWidth, text: '' }
 
+  // [REVISI] Jika nama/NIP kepala sekolah belum diisi di data sekolah,
+  // tampilkan titik-titik agar bisa diisi/ditandatangani manual (bukan "-").
   const namaKepsek =
     (school.kepala_sekolah_nama || '').trim() || '(...............................)'
   const nipKepsek = (school.kepala_sekolah_nip || '').trim() || '.........................'
 
+  // [REVISI] Tanggal tanda tangan bisa diatur lewat settings.signature_date,
+  // default tanggal cetak. Tambahkan kota jika tersedia.
   const tanggalTtd = settings.signature_date
     ? fmtTanggal(settings.signature_date)
     : fmtTanggal(new Date().toISOString())
@@ -284,6 +308,7 @@ const buildFooterRow = (card, school, settings) => {
                 width: 26,
                 stack: [
                   { image: card.signatureQrDataUrl, width: 22, height: 22, alignment: 'center' },
+                  // [REVISI] QR tanda tangan diberi keterangan
                   {
                     text: 'Verifikasi TTD',
                     fontSize: 3.5,
@@ -316,10 +341,10 @@ const buildFooterRow = (card, school, settings) => {
   }
 
   const qrCell = {
-    width: 56,
+    width: qrSize + 6,
     stack: [
       card.qrDataUrl
-        ? { image: card.qrDataUrl, fit: [50, 50], alignment: 'center' }
+        ? { image: card.qrDataUrl, fit: [qrSize, qrSize], alignment: 'center' }
         : { text: 'QR', fontSize: 6, alignment: 'center' },
       {
         text: 'Scan untuk login',
@@ -334,7 +359,7 @@ const buildFooterRow = (card, school, settings) => {
   }
 
   return {
-    table: { widths: [fotoWidth, '*', 56], body: [[fotoCell, ttdCell, qrCell]] },
+    table: { widths: [fotoWidth, '*', qrSize + 6], body: [[fotoCell, ttdCell, qrCell]] },
     layout: {
       hLineWidth: () => 0,
       vLineWidth: () => 0,
@@ -346,20 +371,23 @@ const buildFooterRow = (card, school, settings) => {
   }
 }
 
-const buildFrontCell = (card, school, examModeLabel, settings) => ({
-  table: {
-    widths: ['*'],
-    heights: [40, 48, CARD_HEIGHT_PT - 88], // Header, Body, Footer -> total pas CARD_HEIGHT_PT
-    body: [
-      [buildHeaderRow(card, school, examModeLabel, settings)],
-      [buildBodyRow(card)],
-      [buildFooterRow(card, school, settings)],
-    ],
-  },
-  layout: CARD_TABLE_LAYOUT,
-  height: CARD_HEIGHT_PT,
-})
+const buildFrontCell = (card, school, examModeLabel, settings, cardH) => {
+  const footerH = Math.max(cardH - HEADER_H - BODY_H, 0)
+  return {
+    table: {
+      widths: ['*'],
+      heights: [HEADER_H, BODY_H, footerH], // total = cardH
+      body: [
+        [buildHeaderRow(card, school, examModeLabel, settings)],
+        [buildBodyRow(card)],
+        [buildFooterRow(card, school, settings, footerH)],
+      ],
+    },
+    layout: CARD_TABLE_LAYOUT,
+  }
+}
 
+// Normalisasi tingkat: "10" -> "X", "11" -> "XI", "12" -> "XII"
 const normalizeTingkat = (str) => {
   if (!str) return ''
   const s = String(str).toUpperCase().trim()
@@ -369,7 +397,9 @@ const normalizeTingkat = (str) => {
   return s
 }
 
-const buildBackCell = (card, exams = [], examModeLabel = 'Ujian') => {
+// [REVISI] Menerima examModeLabel supaya judul & catatan belakang tidak lagi
+// hard-coded "ulangan".
+const buildBackCell = (card, exams = [], examModeLabel = 'Ujian', cardW, cardH) => {
   const rawClass = (card.class_nama || '').trim()
   const firstWord = rawClass.split(' ')[0] || ''
   const studentTingkat = normalizeTingkat(firstWord)
@@ -381,6 +411,18 @@ const buildBackCell = (card, exams = [], examModeLabel = 'Ujian') => {
     return true
   })
 
+  // Batasi jumlah baris jadwal agar kartu belakang tidak melebihi tinggi kartu (fixed).
+  // Baris terakhir diganti "+N jadwal lainnya" bila jadwal terlalu banyak.
+  const maxRows = Math.max(1, Math.floor((cardH - 48) / 10.2))
+  const overflow = myExams.length > maxRows
+  const shown = overflow ? myExams.slice(0, maxRows - 1) : myExams
+  // Potong nama mapel agar tidak turun ke baris kedua
+  const maxChars = Math.max(10, Math.floor((cardW - 6 - 146 - 6) / 2.7))
+  const cut = (t) => {
+    const str = String(t || '-')
+    return str.length > maxChars ? `${str.slice(0, maxChars - 1)}…` : str
+  }
+
   const headerRow = ['Kode', 'Mapel', 'Hari', 'Tanggal', 'Jam'].map((t) => ({
     text: t,
     fontSize: 5,
@@ -390,10 +432,10 @@ const buildBackCell = (card, exams = [], examModeLabel = 'Ujian') => {
     margin: [0, 1, 0, 1],
   }))
 
-  const rows = myExams.length
-    ? myExams.map((e) => [
+  const rows = shown.length
+    ? shown.map((e) => [
         { text: e.subject_kode || '-', fontSize: 5, alignment: 'center' },
-        { text: e.subject_nama || '-', fontSize: 5 },
+        { text: cut(e.subject_nama), fontSize: 5 },
         { text: fmtHari(e.tanggal), fontSize: 5, alignment: 'center' },
         { text: fmtTanggal(e.tanggal), fontSize: 5, alignment: 'center' },
         { text: fmtJam(e.jam_mulai, e.jam_selesai), fontSize: 5, alignment: 'center' },
@@ -408,6 +450,22 @@ const buildBackCell = (card, exams = [], examModeLabel = 'Ujian') => {
         ],
       ]
 
+  if (overflow) {
+    rows.push([
+      {
+        text: `+${myExams.length - shown.length} jadwal lainnya`,
+        fontSize: 5,
+        colSpan: 5,
+        alignment: 'center',
+        color: '#888',
+      },
+      '',
+      '',
+      '',
+      '',
+    ])
+  }
+
   const jadwalTable = {
     table: {
       headerRows: 1,
@@ -420,7 +478,7 @@ const buildBackCell = (card, exams = [], examModeLabel = 'Ujian') => {
   return {
     table: {
       widths: ['*'],
-      heights: [CARD_HEIGHT_PT],
+      heights: [cardH],
       body: [
         [
           {
@@ -453,7 +511,6 @@ const buildBackCell = (card, exams = [], examModeLabel = 'Ujian') => {
       ],
     },
     layout: CARD_TABLE_LAYOUT,
-    height: CARD_HEIGHT_PT,
   }
 }
 
@@ -465,8 +522,8 @@ export const buildCardPdfDefinition = ({
   examMode = 'ulangan',
   settings = {},
 }) => {
-  const mm2pt = (mm) => (mm || 0) * 2.83465
-  const cardW = mm2pt(settings.card_width) || 242.6
+  const cardW = mm2pt(settings.card_width) || DEFAULT_CARD_W_PT
+  const cardH = mm2pt(settings.card_height) || DEFAULT_CARD_H_PT
   const centerCards = settings.center_cards !== false
 
   const paperSize = settings.paper_size || 'A4'
@@ -478,21 +535,26 @@ export const buildCardPdfDefinition = ({
     settings.margin_bottom ?? 40,
   ]
 
-  const pages = []
-  for (let i = 0; i < cards.length; i += PER_PAGE) {
-    pages.push(cards.slice(i, i + PER_PAGE))
-  }
-
+  // [REVISI] Hitung jarak vertikal otomatis supaya 5 baris pasti muat dalam 1 halaman.
+  // Jika baris ke-5 melebihi tinggi halaman, pdfmake membuat halaman tambahan (blank).
   const pageH = getPageHeight(paperSize, orientation)
   const availH = pageH - margins[1] - margins[3]
+  // Jumlah baris per halaman mengikuti tinggi kartu (maks ROWS), sehingga tidak ada halaman blank
+  const rowsPerPage = Math.max(1, Math.min(ROWS, Math.floor((availH - 4) / cardH)))
+  const perPage = rowsPerPage * COLS
   const vGap = Math.max(
     0,
-    Math.min(settings.v_gap ?? V_GAP, ((availH - 4) / ROWS - CARD_HEIGHT_PT) / 2),
+    Math.min(settings.v_gap ?? V_GAP, ((availH - 4) / rowsPerPage - cardH) / 2),
   )
+
+  const pages = []
+  for (let i = 0; i < cards.length; i += perPage) {
+    pages.push(cards.slice(i, i + perPage))
+  }
 
   const buildRows = (pageCards, makeCell, swap) => {
     const rows = []
-    for (let r = 0; r < ROWS; r++) {
+    for (let r = 0; r < rowsPerPage; r++) {
       const a = pageCards[r * COLS]
       const b = pageCards[r * COLS + 1]
       if (!a && !b) break // jangan buat baris kosong
@@ -511,6 +573,8 @@ export const buildCardPdfDefinition = ({
     return rows
   }
 
+  // [REVISI] pageBreak ditempel langsung pada blok konten (bukan node teks kosong),
+  // karena node kosong bisa terdorong ke halaman baru lalu memicu halaman blank.
   const wrapRows = (rows, breakBefore) => {
     const node = centerCards
       ? {
@@ -525,22 +589,22 @@ export const buildCardPdfDefinition = ({
     return node
   }
 
-  // [REVISI URUTAN CETAK] Pisahkan halaman depan & belakang
-  // Agar saat dicetak bolak-balik: Cetak Ganjil (Depan semua), lalu Genap (Belakang semua).
+  // [URUTAN CETAK] Halaman depan & belakang dipisah.
+  // Saat dicetak bolak-balik: Depan semua, lalu Belakang semua.
   const frontContent = []
   const backContent = []
 
   pages.forEach((pageCards, pageIdx) => {
     frontContent.push(
       wrapRows(
-        buildRows(pageCards, (c) => buildFrontCell(c, school, examMode, settings), false),
+        buildRows(pageCards, (c) => buildFrontCell(c, school, examMode, settings, cardH), false),
         pageIdx > 0,
       ),
     )
     // Sisi belakang: kolom kiri-kanan ditukar agar pas saat dicetak bolak-balik
     backContent.push(
       wrapRows(
-        buildRows(pageCards, (c) => buildBackCell(c, exams, examMode), true),
+        buildRows(pageCards, (c) => buildBackCell(c, exams, examMode, cardW, cardH), true),
         true,
       ),
     )
@@ -549,10 +613,12 @@ export const buildCardPdfDefinition = ({
   const content = [...frontContent, ...backContent]
 
   return {
-    pageSize: paperSize,
+    pageSize: resolvePageSize(paperSize),
     pageOrientation: orientation,
     pageMargins: margins,
     defaultStyle: { fontSize: 6 },
+    // [REVISI] Footer (ujian.pw & nomor halaman) bisa dimatikan lewat settings.show_footer = false
+    // supaya tidak ikut tercetak di lembar kartu.
     footer:
       settings.show_footer === false
         ? undefined

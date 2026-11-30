@@ -14,40 +14,32 @@
         </div>
 
         <div class="row q-col-gutter-sm">
-          <div class="col-12 col-sm-4">
+          <div class="col-12 col-sm-6">
             <q-input v-model="localForm.nip" label="NIP (Opsional)" outlined dense />
           </div>
-          <div class="col-12 col-sm-8">
-            <q-input
-              v-model="localForm.nama"
-              label="Nama Lengkap"
-              outlined
-              dense
-              :rules="[(v) => !!v || 'Nama wajib diisi']"
-            />
+          <div class="col-12 col-sm-6">
+            <q-input v-model="localForm.nip" label="NUPTK (Opsional)" outlined dense />
+          </div>
+
+        </div>
+        <div class="row q-col-gutter-sm">
+          <div class="col-12 col-sm-9">
+            <q-input v-model="localForm.nama" label="Nama Lengkap" outlined dense
+              :rules="[(v) => !!v || 'Nama wajib diisi']" />
+          </div>
+          <div class="col-12 col-sm-3">
+            <q-select v-model="localForm.jenis_kelamin" :options="genderOptions" label="Jenis Kelamin" outlined dense
+              emit-value map-options />
           </div>
         </div>
 
         <div class="row q-col-gutter-sm">
           <div class="col-12 col-sm-6">
-            <q-input
-              v-model="localForm.email"
-              type="email"
-              label="Email (Opsional)"
-              outlined
-              dense
-            />
+            <q-input v-model="localForm.email" type="email" label="Email (Opsional)" outlined dense />
           </div>
           <div class="col-12 col-sm-6">
-            <q-select
-              v-model="localForm.status"
-              :options="statusOptions"
-              label="Status"
-              outlined
-              dense
-              emit-value
-              map-options
-            />
+            <q-select v-model="localForm.status" :options="statusOptions" label="Status" outlined dense emit-value
+              map-options />
           </div>
         </div>
 
@@ -82,44 +74,27 @@
           <q-icon name="supervisor_account" size="xs" class="q-mr-xs" /> Wali Kelas
         </div>
 
-        <q-toggle
-          v-model="localForm.is_homeroom"
-          label="Guru ini menjabat sebagai Wali Kelas"
-          color="primary"
-          @update:model-value="onHomeroomToggle"
-        />
+        <q-toggle v-model="localForm.is_homeroom" label="Guru ini menjabat sebagai Wali Kelas" color="primary"
+          @update:model-value="onHomeroomToggle" />
 
-        <q-select
-          v-if="localForm.is_homeroom"
-          v-model="localForm.homeroom_class_id"
-          :options="classOptions"
-          label="Kelas Binaan"
-          outlined
-          dense
-          emit-value
-          map-options
-          clearable
-          :rules="[(v) => !!v || 'Kelas wajib dipilih jika wali kelas']"
-        />
+        <q-select v-if="localForm.is_homeroom" v-model="localForm.homeroom_class_id" :options="classOptions"
+          label="Kelas Binaan" outlined dense emit-value map-options clearable
+          :rules="[(v) => !!v || 'Kelas wajib dipilih jika wali kelas']" />
       </q-card-section>
 
       <q-card-actions align="right" class="q-pb-md q-pr-md">
         <q-btn flat label="Batal" color="grey-7" v-close-popup />
-        <q-btn
-          color="primary"
-          :label="isEditing ? 'Simpan Perubahan' : 'Simpan'"
-          :loading="submitting"
-          :disable="!canSubmitInternal"
-          @click="onSubmit"
-        />
+        <q-btn color="primary" :label="isEditing ? 'Simpan Perubahan' : 'Simpan'" :loading="submitting"
+          :disable="!canSubmitInternal" @click="onSubmit" />
       </q-card-actions>
     </q-card>
   </q-dialog>
 </template>
 
 <script setup>
+import { useBiodata } from '@/composables/useBiodata';
 import { ref, reactive, computed, watch } from 'vue'
-
+const { genderOptions } = useBiodata()
 const props = defineProps({
   modelValue: Boolean,
   isEditing: Boolean,
@@ -136,10 +111,12 @@ const EMPTY = {
   nip: '',
   nama: '',
   email: '',
-  status: 'AKTIF',
+  jenis_kelamin: '',
   teaching_subject_ids: [],
   is_homeroom: false,
   homeroom_class_id: null,
+  nuptk: '',
+  status: 'AKTIF'
 }
 
 const isOpen = ref(false)

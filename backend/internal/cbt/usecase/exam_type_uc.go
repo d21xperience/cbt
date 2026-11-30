@@ -4,8 +4,9 @@ import (
 	"cbt-engine-service/internal/cbt/domain"
 	"cbt-engine-service/internal/cbt/repository/sqlite"
 	"context"
-	"github.com/google/uuid"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 type ExamTypeUseCase struct{ repo *sqlite.ExamTypeDB }
@@ -73,4 +74,23 @@ func (uc *ExamTypeUseCase) Delete(ctx context.Context, id string) error {
 	}
 
 	return uc.repo.Delete(ctx, id)
+}
+
+func (uc *ExamTypeUseCase) Activate(ctx context.Context, id string) error {
+	list, err := uc.repo.List(ctx)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, p := range list {
+		if p.Kode == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return domain.ErrAcademicPeriodNotFound
+	}
+
+	return uc.repo.SetActive(ctx, id)
 }

@@ -11,7 +11,7 @@ type ExamTypeDB struct{ DB *sql.DB }
 func NewExamTypeDB(db *sql.DB) *ExamTypeDB { return &ExamTypeDB{DB: db} }
 
 func (r *ExamTypeDB) List(ctx context.Context) ([]domain.ExamType, error) {
-	q := `SELECT id, kode, nama, COALESCE(deskripsi,'') FROM exam_types ORDER BY kode ASC`
+	q := `SELECT id, kode, nama, COALESCE(deskripsi,''), is_active FROM exam_types ORDER BY kode ASC`
 	rows, err := r.DB.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -20,7 +20,7 @@ func (r *ExamTypeDB) List(ctx context.Context) ([]domain.ExamType, error) {
 	var list []domain.ExamType
 	for rows.Next() {
 		var e domain.ExamType
-		rows.Scan(&e.ID, &e.Kode, &e.Nama, &e.Deskripsi)
+		rows.Scan(&e.ID, &e.Kode, &e.Nama, &e.Deskripsi, &e.IsActive)
 		list = append(list, e)
 	}
 	if err := rows.Err(); err != nil {
@@ -57,4 +57,36 @@ func (r *ExamTypeDB) Update(ctx context.Context, e *domain.ExamType) error {
 func (r *ExamTypeDB) Delete(ctx context.Context, id string) error {
 	_, err := r.DB.ExecContext(ctx, `DELETE FROM exam_types WHERE id = ?`, id)
 	return err
+}
+
+func (r *ExamTypeDB) GetActive(ctx context.Context) (*domain.ExamType, error) {
+	q := `SELECT id, kode, nama, COALESCE(deskripsi,''),is_active FROM exam_types WHERE is_active = 1 LIMIT 1`
+	var p domain.ExamType
+	var active int
+	err := r.DB.QueryRowContext(ctx, q).Scan(&p.ID, &p.Kode, &p.Nama, &p.Deskripsi, &active)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.IsActive = active == 1
+	return &p, nil
+}
+func (r *ExamTypeDB) SetActive(ctx context.Context, id string) error {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	_, err = tx.ExecContext(ctx, `UPDATE exam_types SET is_active = 0`)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE exam_types SET is_active = 1 WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

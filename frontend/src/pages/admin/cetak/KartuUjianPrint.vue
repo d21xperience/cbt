@@ -176,6 +176,8 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { LocalStorage } from 'quasar'
+import { getCache, setCache } from '@/utils/adminCache'
 import { useQuasar } from 'quasar'
 import { useAcademicStore } from '@/stores/academic'
 import { ExamCardService } from '@/services/admin/ExamCardService'
@@ -186,6 +188,7 @@ import { ExamTypeService } from '@/services/admin/ExamTypeService'
 import { useExamCardPrint } from '@/composables/admin/useExamCardPrint'
 import { getTenantSlug } from '@/utils/tenant'
 import { PrintSettingsService } from '@/services/admin/PrintSettingsService'
+
 
 const $q = useQuasar()
 const academicStore = useAcademicStore()
@@ -260,7 +263,22 @@ const examModeLabel = computed(() => {
 })
 
 // ── Load reference data
-const loadReferences = async () => {
+const loadReferences = async (forceRefresh = false) => {
+  const cacheKey = 'admin_card_refs'
+  
+  if (!forceRefresh) {
+    const cached = getCache(cacheKey)
+    if (cached) {
+      students.value = cached.students || []
+      schoolProfile.value = cached.schoolProfile || {}
+      enrichedSchedules.value = cached.schedules || []
+      examTypesList.value = cached.examTypes || []
+      loadingRefs.value = false
+      const raw = LocalStorage.getItem(`cbt_cache_${cacheKey}`)
+      if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) return
+    }
+  }
+
   loadingRefs.value = true
   try {
     const [stuRes, schoolRes, scheduleRes, examTypeRes] = await Promise.allSettled([
@@ -293,14 +311,37 @@ const loadReferences = async () => {
       const rawData = examTypeRes.value.data?.data || examTypeRes.value.data || []
       examTypesList.value = Array.isArray(rawData) ? rawData : []
     }
+
+    // Simpan ke cache
+    setCache(cacheKey, {
+      students: students.value,
+      schoolProfile: schoolProfile.value,
+      schedules: enrichedSchedules.value,
+      examTypes: examTypesList.value
+    })
   } finally {
     loadingRefs.value = false
   }
 }
 
 // ── Load cards
-const reload = async () => {
-  loading.value = true
+const reload = async (forceRefresh = false) => {
+  const cacheKey = `admin_cards_${academicStore.active_period_id || 'default'}_${filters.value.class_id || 'all'}_${filters.value.search || ''}`
+  
+  if (!forceRefresh) {
+    const cached = getCache(cacheKey)
+    if (cached && Array.isArray(cached)) {
+      rows.value = cached
+      loading.value = false
+      const raw = LocalStorage.getItem(`cbt_cache_${cacheKey}`)
+      if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) return
+    } else {
+      loading.value = true
+    }
+  } else {
+    loading.value = true
+  }
+
   try {
     const res = await ExamCardService.list({
       search: filters.value.search || undefined,
@@ -310,10 +351,10 @@ const reload = async () => {
       period_id: academicStore.active_period_id || undefined,
     })
 
-    // ✅ PARSER TANGGUH: terima array LANGSUNG ATAU objek {cards}
     const raw = res.data?.data
     const data = Array.isArray(raw) ? raw : raw?.cards || []
     rows.value = Array.isArray(data) ? data : []
+    setCache(cacheKey, rows.value)
   } catch (err) {
     $q.notify({ type: 'negative', message: 'Gagal memuat kartu: ' + (err.message || err) })
   } finally {

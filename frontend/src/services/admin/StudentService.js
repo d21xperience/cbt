@@ -1,7 +1,3 @@
-// src/services/admin/StudentService.js
-// Adapter HTTP untuk Master Siswa.
-// CR-M5 DRAFT: /admin/students
-
 import { api } from '@/boot/axios'
 
 export const StudentService = {

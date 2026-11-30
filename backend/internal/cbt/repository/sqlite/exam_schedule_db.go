@@ -15,7 +15,7 @@ type ExamScheduleDB struct{ DB *sql.DB }
 func NewExamScheduleDB(db *sql.DB) *ExamScheduleDB { return &ExamScheduleDB{DB: db} }
 
 // ListByPeriodID mengambil semua jadwal ujian untuk periode akademik tertentu.
-func (r *ExamScheduleDB) ListByPeriodID(ctx context.Context, periodID string) ([]domain.ExamSchedule, error) {
+func (r *ExamScheduleDB) ListByPeriodID(ctx context.Context, periodID string, examMode string) ([]domain.ExamSchedule, error) {
 	q := `
 		SELECT 
 			COALESCE(es.id, ''), 
@@ -42,10 +42,18 @@ func (r *ExamScheduleDB) ListByPeriodID(ctx context.Context, periodID string) ([
 		LEFT JOIN rooms r ON r.id = es.ruang_id
 		LEFT JOIN teachers t1 ON t1.id = es.pengawas1_id
 		LEFT JOIN teachers t2 ON t2.id = es.pengawas2_id
-		WHERE es.academic_period_id = ?
-		ORDER BY es.tingkat ASC, s.nama ASC, es.tanggal ASC`
+		WHERE es.academic_period_id = ?`
 
-	rows, err := r.DB.QueryContext(ctx, q, periodID)
+	args := []any{periodID}
+
+	if examMode != "" {
+		q += ` AND et.kode = ?`
+		args = append(args, examMode)
+	}
+
+	q += ` ORDER BY es.tingkat ASC, s.nama ASC, es.tanggal ASC`
+
+	rows, err := r.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +347,6 @@ func (r *ExamScheduleDB) PublishSchedules(ctx context.Context, ids []string) err
 	_, err := r.DB.ExecContext(ctx, query, args...)
 	return err
 }
-
 
 // SyncMissingSubjects mencari mapel yang belum ada di exam_schedules dan menambahkannya
 func (r *ExamScheduleDB) SyncMissingSubjects(ctx context.Context, periodID string, jenisUjianID string) (int, error) {

@@ -119,6 +119,26 @@ export default defineRouter(() => {
     }
 
     // ══════════════════════════════════════════════════════
+    // GUARD 2.5 — BYPASS RUTE QR LOGIN
+    // Rute ini justru tempat untuk mendapatkan token, jadi tidak boleh dicegat.
+    // ══════════════════════════════════════════════════════
+    if (to.name === 'participant-qr-login') {
+      return true;
+    }
+
+    // ══════════════════════════════════════════════════════
+    // GUARD 2.5 — BYPASS RUTE QR LOGIN (Wajib di atas Guard 3)
+    // ══════════════════════════════════════════════════════
+    if (to.name === 'participant-qr-login') {
+      return true;
+    }
+
+    // ══════════════════════════════════════════════════════
+    // GUARD 2.5 — BYPASS RUTE QR LOGIN
+    if (to.name === 'participant-qr-login') {
+      return true;
+    }
+
     // GUARD 3 — HALAMAN PRIVAT (butuh token)
     // ══════════════════════════════════════════════════════
     if (!token) {

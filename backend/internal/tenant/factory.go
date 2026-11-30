@@ -122,6 +122,9 @@ func (f *Factory) Usecases(ctx context.Context) (*Usecases, error) {
 		return nil, err
 	}
 
+	// EXAM TYPE
+	examTypeDB := cbtSqliteRepo.NewExamTypeDB(db)
+	examTypeUC := cbtUc.NewExamTypeUseCase(examTypeDB)
 	// === Build repos (fresh, cheap) ===
 	// Scheduling repos
 	localAuthDB := schedulingRepo.NewLocalAuthDB(db)
@@ -134,7 +137,7 @@ func (f *Factory) Usecases(ctx context.Context) (*Usecases, error) {
 	tokenDB := cbtSqliteRepo.NewTokenDB(db)
 	paymentDB := cbtSqliteRepo.NewPaymentDB(db)
 	siswaDB := cbtSqliteRepo.NewSiswaDB(db)
-	siswaUC := cbtUc.NewSiswaUseCase(siswaDB, credRepo, f.credCipher)
+	siswaUC := cbtUc.NewSiswaUseCase(siswaDB, credRepo, f.credCipher, examTypeUC)
 
 	participantDB := cbtSqliteRepo.NewParticipantDB(db)
 	participantUC := cbtUc.NewParticipantUseCase(participantDB, f.credCipher)
@@ -150,10 +153,6 @@ func (f *Factory) Usecases(ctx context.Context) (*Usecases, error) {
 	subjectDB := cbtSqliteRepo.NewSubjectDB(db)
 
 	subjectUC := cbtUc.NewSubjectUseCase(subjectDB)
-
-	examTypeDB := cbtSqliteRepo.NewExamTypeDB(db)
-
-	examTypeUC := cbtUc.NewExamTypeUseCase(examTypeDB)
 
 	lessonDB := cbtSqliteRepo.NewLessonDB(db)
 

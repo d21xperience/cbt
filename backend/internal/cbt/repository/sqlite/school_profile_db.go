@@ -33,24 +33,72 @@ func (r *SchoolProfileDB) Get(ctx context.Context) (*domain.SchoolProfile, error
 		&p.AlamatKabupaten, &p.AlamatProvinsi, &p.AlamatKodePos, &p.Telp, &p.Email,
 		&p.Website, &p.KepalaSekolahNama, &p.KepalaSekolahNIP, &p.LogoURL, &upd,
 	)
-	if err == sql.ErrNoRows {
-		// auto-init singleton (idempotent)
-		if _, insErr := r.DB.ExecContext(ctx,
-			`INSERT OR IGNORE INTO school_profile (id) VALUES ('singleton')`); insErr != nil {
-			return nil, insErr
+	if err != nil {
+		if err == sql.ErrNoRows {
+			// auto-init singleton (idempotent), lalu lanjut ambil jurusan di bawah
+			if _, insErr := r.DB.ExecContext(ctx,
+				`INSERT OR IGNORE INTO school_profile (id) VALUES ('singleton')`); insErr != nil {
+				return nil, insErr
+			}
+		} else {
+			return nil, err
 		}
-		return &domain.SchoolProfile{}, nil
-	}
+	} //else if upd.Valid {
+	// 	p.UpdatedAt = upd.String
+	// }
+
+	// Selalu inisialisasi slice kosong agar JSON output berupa [] (bukan null)
+	p.Jurusan = []string{}
+	rows, err := r.DB.QueryContext(ctx, `SELECT * FROM jurusan ORDER BY rowid ASC`)
 	if err != nil {
 		return nil, err
 	}
-	if upd.Valid {
-		p.UpdatedAt = upd.String
+	defer rows.Close()
+	for rows.Next() {
+		var j domain.JurusanDetail
+		if err := rows.Scan(&j.ProgramKeahlianID, &j.KodeProgramKeahlian, &j.NamaProgramKeahlian, &j.NamaBidangKeahlian, &j.NamaBidangKeahlian); err != nil {
+			return nil, err
+		}
+
+		// if j.BidangKeahlianID != "" {
+		// 	p.Jurusan = append(p.Jurusan, j)
+		// }
+		p.JurusanLengkap = append(p.JurusanLengkap, j)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
 	return &p, nil
 }
 
-// Upsert — insert/update singleton. updated_at selalu server-controlled.
+// UpsertJurusanLengkap menyimpan data lengkap jurusan ke tenant DB
+func (r *SchoolProfileDB) UpsertJurusanLengkap(ctx context.Context, details []domain.JurusanDetail) error {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Hapus data lama
+	if _, err := tx.ExecContext(ctx, "DELETE FROM jurusan"); err != nil {
+		return err
+	}
+	// Insert data baru
+	for _, d := range details {
+		if d.ProgramKeahlianID == "" {
+			continue
+		}
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO jurusan (program_keahlian_id, kode_program_keahlian, nama_program_keahlian, bidang_keahlian_id, nama_bidang_keahlian)
+			VALUES (?, ?, ?, ?, ?)
+		`, d.ProgramKeahlianID, d.KodeProgramKeahlian, d.NamaProgramKeahlian, d.BidangKeahlianID, d.NamaBidangKeahlian)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (r *SchoolProfileDB) Upsert(ctx context.Context, p *domain.SchoolProfile) error {
 	q := `INSERT INTO school_profile (
 	          id, nss, kode_sekolah, alamat_jalan, alamat_desa, alamat_kecamatan,

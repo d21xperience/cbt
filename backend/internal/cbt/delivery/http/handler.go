@@ -290,7 +290,8 @@ func (h *CBTHandler) HandleLogin(c *fiber.Ctx) error {
 	}
 
 	// BCR-1: login via siswa (single source of truth)
-	siswa, err := uc.SiswaUC.LoginByNIS(c.Context(), req.Username, req.Password)
+	examModeVal, _ := c.Locals("exam_mode").(string)
+		siswa, err := uc.SiswaUC.LoginByNIS(c.Context(), req.Username, req.Password, examModeVal)
 	if err != nil || siswa == nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "NIS atau password salah"})
 	}
@@ -1731,26 +1732,73 @@ func (h *CBTHandler) HandleDashboardStats(c *fiber.Ctx) error {
 	}
 
 	ctx := c.Context()
-	var totalExams, totalParticipants, activeSessions, completedExams int
+	var totalExams, totalParticipants, activeSessions, completedExams, totalQuestions int
 
-	_ = examDB.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM exams`).Scan(&totalExams)
-	_ = examDB.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM eligible_participants`).Scan(&totalParticipants)
-	_ = examDB.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM exam_sessions WHERE start_time <= datetime('now') AND end_time > datetime('now') AND status != 'CLOSED'`,
-	).Scan(&activeSessions)
-	_ = examDB.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM exam_results WHERE status IN ('SUBMITTED','COMPLETED','NEEDS_REVIEW')`,
-	).Scan(&completedExams)
+	periodID := c.Query("academic_period_id")
+	tenantID, _ := c.Locals("tenant_id").(string)
+	if tenantID == "" {
+		tenantID = "default"
+	}
+
+	// 1. Total Ujian
+	qExams := `SELECT COUNT(*) FROM exams WHERE tenant_id = ?`
+	argsExams := []interface{}{tenantID}
+	if periodID != "" {
+		qExams += ` AND academic_period_id = ?`
+		argsExams = append(argsExams, periodID)
+	}
+	_ = examDB.DB.QueryRowContext(ctx, qExams, argsExams...).Scan(&totalExams)
+
+	// 2. Total Peserta (eligible_participants)
+	qParts := `SELECT COUNT(*) FROM eligible_participants WHERE tenant_id = ?`
+	argsParts := []interface{}{tenantID}
+	if periodID != "" {
+		qParts += ` AND exam_id IN (SELECT id FROM exams WHERE academic_period_id = ?)`
+		argsParts = append(argsParts, periodID)
+	}
+	_ = examDB.DB.QueryRowContext(ctx, qParts, argsParts...).Scan(&totalParticipants)
+
+	// 3. Sesi Aktif
+	qActive := `SELECT COUNT(*) FROM exam_sessions WHERE tenant_id = ? AND start_time <= datetime('now') AND end_time > datetime('now') AND status != 'CLOSED'`
+	argsActive := []interface{}{tenantID}
+	if periodID != "" {
+		qActive += ` AND exam_id IN (SELECT id FROM exams WHERE academic_period_id = ?)`
+		argsActive = append(argsActive, periodID)
+	}
+	_ = examDB.DB.QueryRowContext(ctx, qActive, argsActive...).Scan(&activeSessions)
+
+	// 4. Ujian Selesai (exam_results)
+	qCompleted := `SELECT COUNT(*) FROM exam_results WHERE status IN ('SUBMITTED','COMPLETED','NEEDS_REVIEW')`
+	argsCompleted := []interface{}{}
+	if periodID != "" {
+		qCompleted += ` AND exam_id IN (SELECT id FROM exams WHERE academic_period_id = ? AND tenant_id = ?)`
+		argsCompleted = append(argsCompleted, periodID, tenantID)
+	} else {
+		qCompleted += ` AND exam_id IN (SELECT id FROM exams WHERE tenant_id = ?)`
+		argsCompleted = append(argsCompleted, tenantID)
+	}
+	_ = examDB.DB.QueryRowContext(ctx, qCompleted, argsCompleted...).Scan(&completedExams)
+
+	// 5. Total Soal (questions)
+	qQuestions := `SELECT COUNT(*) FROM questions`
+	argsQuestions := []interface{}{}
+	if periodID != "" {
+		qQuestions += ` WHERE exam_id IN (SELECT id FROM exams WHERE academic_period_id = ? AND tenant_id = ?)`
+		argsQuestions = append(argsQuestions, periodID, tenantID)
+	} else {
+		qQuestions += ` WHERE exam_id IN (SELECT id FROM exams WHERE tenant_id = ?)`
+		argsQuestions = append(argsQuestions, tenantID)
+	}
+	_ = examDB.DB.QueryRowContext(ctx, qQuestions, argsQuestions...).Scan(&totalQuestions)
 
 	return c.JSON(fiber.Map{
 		"total_exams":        totalExams,
 		"total_participants": totalParticipants,
 		"active_sessions":    activeSessions,
 		"completed_exams":    completedExams,
+		"total_questions":    totalQuestions,
 	})
 }
-
-// HandleLogout — Standar keamanan: kembalikan 200 OK agar frontend tahu server menerima permintaan logout
 // (Untuk stateless JWT, invalidasi token dilakukan di frontend. Jika ada Redis blacklist, bisa ditambahkan di sini).
 func (h *CBTHandler) HandleLogout(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"status": "ok", "message": "Logged out successfully"})

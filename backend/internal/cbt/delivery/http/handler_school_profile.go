@@ -81,6 +81,19 @@ func (h *CBTHandler) HandleUpdateSchoolProfile(c *fiber.Ctx) error {
 	apply("kepala_sekolah_nama", &patch.KepalaSekolahNama)
 	apply("kepala_sekolah_nip", &patch.KepalaSekolahNIP)
 	apply("logo_url", &patch.LogoURL)
+	if v, ok := rawMap["jurusan_lengkap"]; ok {
+		log.Printf("[Handler] Menerima jurusan_lengkap: %s", string(v))
+		var detail []domain.JurusanDetail
+		if json.Unmarshal(v, &detail) == nil {
+			patch.JurusanLengkap = detail
+		}
+	}
+	if v, ok := rawMap["jurusan"]; ok {
+		var jurusanList []string
+		if json.Unmarshal(v, &jurusanList) == nil {
+			patch.Jurusan = jurusanList
+		}
+	}
 
 	// 4. Validasi + upsert (full-row, tapi semua field sudah terisi dari merge)
 	if err := uc.SchoolProfileUC.Update(c.Context(), &patch); err != nil {
@@ -112,6 +125,11 @@ func (h *CBTHandler) HandleUpdateSchoolProfile(c *fiber.Ctx) error {
 
 // mergeProfileIdentity — gabungkan identity (tenant context, read-only) + extension.
 func mergeProfileIdentity(c *fiber.Ctx, ext *domain.SchoolProfile) fiber.Map {
+	jurusan := ext.Jurusan
+	if jurusan == nil {
+		jurusan = []string{}
+	}
+
 	out := fiber.Map{
 		// Extension fields (editable)
 		"nss":                 ext.NSS,
@@ -129,6 +147,7 @@ func mergeProfileIdentity(c *fiber.Ctx, ext *domain.SchoolProfile) fiber.Map {
 		"kepala_sekolah_nip":  ext.KepalaSekolahNIP,
 		"logo_url":            ext.LogoURL,
 		"updated_at":          ext.UpdatedAt,
+		"jurusan":             ext.JurusanLengkap,
 	}
 
 	// Identity fields (read-only, dari tenant middleware context)

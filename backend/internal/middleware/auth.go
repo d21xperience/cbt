@@ -2,10 +2,9 @@
 package middleware
 
 import (
+	"cbt-engine-service/pkg/auth"
 	"context"
 	"strings"
-
-	"cbt-engine-service/pkg/auth"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/redis/go-redis/v9"

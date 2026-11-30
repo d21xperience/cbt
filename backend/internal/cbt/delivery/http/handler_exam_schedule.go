@@ -15,9 +15,13 @@ func (h *CBTHandler) HandleListExamSchedules(c *fiber.Ctx) error {
 	}
 
 	pid := c.Query("academic_period_id")
+     if pid == "" {
+             pid = c.Query("period_id")
+     }
 
 	// Langsung panggil List dengan 2 argumen: context dan pid
-	list, errList := uc.ExamScheduleUC.List(c.UserContext(), pid)
+	examMode, _ := c.Locals("exam_mode").(string)
+	list, errList := uc.ExamScheduleUC.List(c.UserContext(), pid, examMode)
 	if errList != nil {
 		return c.Status(500).JSON(fiber.Map{"status": "error", "error": "internal_error", "detail": errList.Error()})
 	}

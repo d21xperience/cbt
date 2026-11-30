@@ -1,6 +1,4 @@
 // src/services/admin/ParticipantService.js
-// Adapter HTTP untuk modul Data Peserta.
-
 import { api } from '@/boot/axios'
 
 export const ParticipantService = {
@@ -12,6 +10,12 @@ export const ParticipantService = {
   },
   resetPassword(id) {
     return api.post(`/admin/participants/${id}/reset-password`)
+  },
+  generatePasswords() {
+    return api.post('/admin/participants/generate-passwords')
+  },
+  bulkUpdatePassword(payload) {
+    return api.post('/admin/participants/bulk-update-password', payload)
   },
   parseImport(file, { exam_id, semester_id, school_name } = {}) {
     const formData = new FormData()
@@ -25,13 +29,6 @@ export const ParticipantService = {
     })
   },
   confirmImport({ exam_id, semester_id, school_name } = {}) {
-    return api.post('/admin/participants/import-external', {
-      exam_id,
-      semester_id,
-      school_name,
-    })
-  },
-  toggleExamMode(mode, periodId) {
-    return api.post('/admin/exam-mode', { mode }, { params: { period_id: periodId } })
+    return api.post('/admin/participants/import-external', { exam_id, semester_id, school_name })
   },
 }

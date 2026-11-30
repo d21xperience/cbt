@@ -143,6 +143,7 @@ export function useTeachers() {
     initialForm.value = {
       nip: row.nip || '',
       nama: row.nama || '',
+      jenis_kelamin: row.jenis_kelamin || '',
       email: row.email || '',
       status: row.status || 'AKTIF',
       teaching_subject_ids: Array.isArray(row.teaching_subject_ids)

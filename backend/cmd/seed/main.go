@@ -266,11 +266,11 @@ func runCredentials(args []string) {
 			if c.ValidUntil != nil {
 				vu = c.ValidUntil.Format("2006-01-02")
 			}
-			fmt.Printf("%s,%s,%s,%s\n", c.NISN, c.Username, c.Password, vu)
+			fmt.Printf("%s,%s,%s,%s\n", c.NIS, c.Username, c.Password, vu)
 		}
 	} else {
 		for _, c := range list {
-			fmt.Printf("  %s | %s | %s\n", c.NISN, c.Username, c.Password)
+			fmt.Printf("  %s | %s | %s\n", c.NIS, c.Username, c.Password)
 		}
 	}
 }

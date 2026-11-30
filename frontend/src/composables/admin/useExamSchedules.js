@@ -12,13 +12,17 @@ export function useExamSchedules() {
   const $q = useQuasar()
   const academicStore = useAcademicStore()
 
-  const schedulesRaw = ref([]) // Data mentah per lesson
+  const schedulesRaw = ref([])
   const lessons = ref([])
   const examTypes = ref([])
   const teachers = ref([])
   const rooms = ref([])
   const classes = ref([])
   const loading = ref(false)
+
+  // State untuk Filter
+  const filterTingkat = ref(null)
+  const filterKelas = ref(null)
 
   const teacherOptions = computed(() => teachers.value.map((t) => ({ label: t.nama, value: t.id })))
   const roomOptions = computed(() => rooms.value.map((r) => ({ label: r.nama, value: r.id })))
@@ -30,11 +34,42 @@ export function useExamSchedules() {
     })),
   )
 
-  // ── GROUPING TABLE ──
+  // Dropdown Kelas bergantung pada Tingkat yang dipilih
+  const classOptions = computed(() => {
+    let list = classes.value
+    if (filterTingkat.value) {
+      list = list.filter((c) => String(c.tingkat) === String(filterTingkat.value))
+    }
+    return list.map((c) => ({ label: c.nama, value: c.id }))
+  })
+
+  // ── GROUPING & FILTERING TABLE ──
   const schedules = computed(() => {
     if (!schedulesRaw.value.length) return []
 
-    // Peta kelas per tingkat untuk cek "Semua Kelas"
+    // 1. Filter berdasarkan Exam Mode (UAS, SIM, UTS, dll)
+    const activeType = examTypes.value.find((t) => t.kode === academicStore.exam_mode)
+    let filteredRaw = schedulesRaw.value
+    if (activeType) {
+      filteredRaw = filteredRaw.filter((s) => s.jenis_ujian_id === activeType.id)
+    }
+
+    // 2. Filter berdasarkan Tingkat
+    if (filterTingkat.value) {
+      filteredRaw = filteredRaw.filter((s) => String(s.tingkat) === String(filterTingkat.value))
+    }
+
+    // 3. Filter berdasarkan Kelas (Jika kelas dipilih, filter jadwal berdasarkan tingkat dari kelas tsb)
+    if (filterKelas.value) {
+      const selectedClass = classes.value.find((c) => c.id === filterKelas.value)
+      if (selectedClass) {
+        filteredRaw = filteredRaw.filter((s) => String(s.tingkat) === String(selectedClass.tingkat))
+      }
+    }
+
+    if (!filteredRaw.length) return []
+
+    // Peta kelas per tingkat untuk cek label "Semua Kelas"
     const classesByTingkat = {}
     classes.value.forEach((c) => {
       const t = String(c.tingkat || '-')
@@ -43,14 +78,12 @@ export function useExamSchedules() {
     })
 
     const groups = {}
-    schedulesRaw.value.forEach((sch) => {
-      // ✅ FIX: Gunakan data langsung dari backend (JOIN). Fallback ke lesson jika ada.
+    filteredRaw.forEach((sch) => {
       const subject_id = sch.subject_id || ''
       const subject_nama = sch.subject_nama || 'Mapel'
       const tingkat = String(sch.tingkat || '-')
       const jenis_ujian_id = sch.jenis_ujian_id || ''
 
-      // Key: subject_id + tingkat + jenis_ujian_id
       const key = `${subject_id}-${tingkat}-${jenis_ujian_id}`
 
       if (!groups[key]) {
@@ -72,11 +105,9 @@ export function useExamSchedules() {
         }
       }
 
-      // Tetap coba ambil class_id dari lessons jika ada (untuk data lama)
-      const lesson = lessons.value.find((l) => l.id === sch.lesson_id)
-      if (lesson && lesson.class_id) {
-        groups[key].class_ids.add(lesson.class_id)
-      }
+      // Karena exam_schedules hanya menyimpan tingkat, asumsikan berlaku untuk semua kelas di tingkat tersebut
+      const classesInTingkat = classes.value.filter((c) => String(c.tingkat) === tingkat).map((c) => c.id)
+      classesInTingkat.forEach((id) => groups[key].class_ids.add(id))
 
       groups[key].schedules_list.push(sch)
     })
@@ -104,7 +135,13 @@ export function useExamSchedules() {
           class_nama: classLabel,
         }
       })
-      .sort((a, b) => (a.subject_nama || '').localeCompare(b.subject_nama || ''))
+      .sort((a, b) => {
+        // 🛑 Urutkan berdasarkan Tingkat terlebih dahulu, baru Nama Mapel
+        const ta = String(a.tingkat || '')
+        const tb = String(b.tingkat || '')
+        if (ta !== tb) return ta.localeCompare(tb)
+        return (a.subject_nama || '').localeCompare(b.subject_nama || '')
+      })
   })
 
   const dialogOpen = ref(false)
@@ -136,8 +173,9 @@ export function useExamSchedules() {
     }
   }
 
+  // Watch perubahan Academic Period (Mode Ujian ditangani oleh computed filter)
   watch(
-    () => [academicStore.academic_year, academicStore.semester],
+    () => [academicStore.active_period_id, academicStore.exam_mode],
     () => {
       loadData()
     },
@@ -147,7 +185,7 @@ export function useExamSchedules() {
     if (!academicStore.exam_mode) {
       $q.notify({
         type: 'warning',
-        message: 'Aktifkan Mode Ujian (UTS/UAS) di Header terlebih dahulu.',
+        message: 'Aktifkan Mode Ujian (UTS/UAS/SIM) di Header terlebih dahulu.',
       })
       return
     }
@@ -294,10 +332,12 @@ export function useExamSchedules() {
     submitting,
     openCreateDialog,
     openEditDialog,
-    closeDialog,
     submitForm,
     deleteSchedule,
     publishSchedule,
     syncSchedules,
+    filterTingkat,
+    filterKelas,
+    classOptions,
   }
 }

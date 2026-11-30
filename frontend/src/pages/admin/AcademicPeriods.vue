@@ -10,13 +10,7 @@
           Kelola periode akademik. Tahun ajaran menjadi konteks global semua data.
         </div>
       </div>
-      <q-btn
-        color="primary"
-        icon="add"
-        label="Buat Tahun Ajaran Baru"
-        no-caps
-        @click="openCreateDialog"
-      />
+      <q-btn color="primary" icon="add" label="Buat Tahun Ajaran Baru" no-caps @click="openCreateDialog" />
     </div>
 
     <q-banner dense rounded class="bg-blue-1 text-blue-9 q-mb-md">
@@ -26,35 +20,18 @@
     </q-banner>
 
     <q-card flat bordered class="bg-white">
-      <q-table
-        :rows="periods"
-        :columns="columns"
-        row-key="id"
-        flat
-        :loading="loading"
-        no-data-label="Belum ada tahun ajaran"
-      >
+      <q-table :rows="periods" :columns="columns" row-key="id" flat :loading="loading"
+        no-data-label="Belum ada tahun ajaran">
         <template v-slot:body-cell-status="props">
           <q-td :props="props" class="text-center">
-            <q-badge
-              :color="props.row.is_active ? 'positive' : 'grey-6'"
-              :label="props.row.is_active ? 'AKTIF' : 'Tidak Aktif'"
-              class="q-px-sm"
-            />
+            <q-badge :color="props.row.is_active ? 'positive' : 'grey-6'"
+              :label="props.row.is_active ? 'AKTIF' : 'Tidak Aktif'" class="q-px-sm" />
           </q-td>
         </template>
         <template v-slot:body-cell-actions="props">
           <q-td :props="props" class="text-center" style="white-space: nowrap">
-            <q-btn
-              v-if="!props.row.is_active"
-              flat
-              dense
-              no-caps
-              icon="check_circle"
-              color="primary"
-              label="Aktifkan"
-              @click.stop="onActivateClick(props.row)"
-            />
+            <q-btn v-if="!props.row.is_active" flat dense no-caps icon="check_circle" color="primary" label="Aktifkan"
+              @click.stop="onActivateClick(props.row)" />
             <span v-else class="text-caption text-grey-6">—</span>
           </q-td>
         </template>
@@ -69,22 +46,10 @@
           <div class="text-caption">Semua data akan di-copy dari periode aktif</div>
         </q-card-section>
         <q-card-section class="q-gutter-md">
-          <q-input
-            v-model="form.academic_year"
-            label="Tahun Ajaran (YYYY/YYYY)"
-            outlined
-            dense
-            placeholder="2027/2028"
-          />
-          <q-select
-            v-model="form.semester"
-            :options="semesterOptions"
-            label="Semester"
-            outlined
-            dense
-            emit-value
-            map-options
-          />
+          <q-input v-model="form.academic_year" label="Tahun Ajaran (YYYY/YYYY)" outlined dense
+            placeholder="2027/2028" />
+          <q-select v-model="form.semester" :options="semesterOptions" label="Semester" outlined dense emit-value
+            map-options />
           <q-banner v-if="activePeriod" dense rounded class="bg-orange-1 text-orange-9">
             <template v-slot:avatar><q-icon name="warning" /></template>
             Akan copy dari: <b>{{ activePeriod.academic_year }} — {{ activePeriod.semester }}</b>
@@ -104,20 +69,12 @@
           <div class="text-h6">Aktifkan Periode</div>
         </q-card-section>
         <q-card-section>
-          Aktifkan <b>{{ pendingPeriod?.academic_year }} — {{ pendingPeriod?.semester }}</b
-          >? <br /><br />
-          <span class="text-caption text-grey-7"
-            >Semua halaman akan menampilkan data periode ini.</span
-          >
+          Aktifkan <b>{{ pendingPeriod?.academic_year }} — {{ pendingPeriod?.semester }}</b>? <br /><br />
+          <span class="text-caption text-grey-7">Semua halaman akan menampilkan data periode ini.</span>
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Batal" color="grey-7" @click="activateDialogOpen = false" />
-          <q-btn
-            color="primary"
-            label="Aktifkan"
-            :loading="activating"
-            @click="confirmActivateNow"
-          />
+          <q-btn color="primary" label="Aktifkan" :loading="activating" @click="confirmActivateNow" />
         </q-card-actions>
       </q-card>
     </q-dialog>

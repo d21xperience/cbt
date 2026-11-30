@@ -17,7 +17,8 @@ func (h *CBTHandler) HandleToggleExamMode(c *fiber.Ctx) error {
 	}
 
 	var req struct {
-		Mode string `json:"mode"` // "UTS", "UAS", atau "" untuk mematikan
+		Mode string `json:"mode"`
+		Reset bool `json:"reset"`
 	}
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"status": "error", "error": "invalid_body"})
@@ -54,7 +55,7 @@ func (h *CBTHandler) HandleToggleExamMode(c *fiber.Ctx) error {
 	}
 
 	// PATCH: Tambahkan periodID pada pemanggilan ToggleExamMode
-	if err := uc.ParticipantUC.ToggleExamMode(c.UserContext(), req.Mode, periodID, students, tenantID); err != nil {
+	if err := uc.ParticipantUC.ToggleExamMode(c.UserContext(), req.Mode, periodID, students, tenantID, req.Reset); err != nil {
 		log.Error().Err(err).Msg("[Handler] HandleToggleExamMode - Toggle")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"status": "error", "error": "failed_toggle_mode", "detail": err.Error()})
 	}
@@ -75,8 +76,9 @@ func (h *CBTHandler) HandleGetExamCards(c *fiber.Ctx) error {
 	periodID := c.Query("period_id")
 	search := c.Query("search")
 	classID := c.Query("class_id")
+	examMode, _ := c.Locals("exam_mode").(string)
 
-	cards, err := uc.ParticipantUC.GetExamCards(c.UserContext(), periodID, search, classID)
+	cards, err := uc.ParticipantUC.GetExamCards(c.UserContext(), periodID, search, classID, examMode)
 	if err != nil {
 		log.Error().Err(err).Msg("[Handler] GetExamCards failed")
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed_to_fetch_cards"})
@@ -221,4 +223,17 @@ func (h *CBTHandler) HandleQrLogin(c *fiber.Ctx) error {
 		"exam_mode":      examMode,
 		"eligible_exams": []string{},
 	})
+}
+
+// HandleGetExamMode — GET /admin/exam-mode
+func (h *CBTHandler) HandleGetExamMode(c *fiber.Ctx) error {
+	uc, err := h.factory.Usecases(c.UserContext())
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "tenant_db_unavailable"})
+	}
+	mode, err := uc.ParticipantUC.GetExamMode(c.UserContext())
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"status": "ok", "data": fiber.Map{"mode": mode}})
 }

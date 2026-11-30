@@ -12,33 +12,16 @@
         <div class="text-caption text-grey-7">Master data kelas dan wali kelas.</div>
       </div>
       <div class="q-gutter-sm">
-        <q-btn
-          outline
-          color="primary"
-          icon="upload_file"
-          label="Import CSV"
-          no-caps
-          @click="openImportDialog"
-        />
+        <q-btn outline color="primary" icon="upload_file" label="Import CSV" no-caps @click="openImportDialog" />
         <q-btn color="primary" icon="add" label="Tambah Kelas" no-caps @click="openCreateDialog" />
       </div>
     </div>
 
-    <q-banner
-      v-if="errorState === 'endpoint_not_ready'"
-      dense
-      rounded
-      class="bg-blue-grey-2 text-blue-grey-9 q-mb-md"
-    >
+    <q-banner v-if="errorState === 'endpoint_not_ready'" dense rounded class="bg-blue-grey-2 text-blue-grey-9 q-mb-md">
       <template v-slot:avatar><q-icon name="construction" /></template>
       Endpoint belum tersedia di backend. Menampilkan data mock.
     </q-banner>
-    <q-banner
-      v-else-if="errorState === 'network_error'"
-      dense
-      rounded
-      class="bg-orange-1 text-orange-9 q-mb-md"
-    >
+    <q-banner v-else-if="errorState === 'network_error'" dense rounded class="bg-orange-1 text-orange-9 q-mb-md">
       <template v-slot:avatar><q-icon name="wifi_off" color="orange" /></template>
       Koneksi terputus.
     </q-banner>
@@ -52,42 +35,20 @@
           </q-input>
         </div>
         <div class="col-12 col-md-3">
-          <q-select
-            v-model="filterTingkat"
-            :options="tingkatOptions"
-            label="Filter Tingkat"
-            outlined
-            dense
-            emit-value
-            map-options
-            clearable
-          />
+          <q-select v-model="filterTingkat" :options="tingkatOptions" label="Filter Tingkat" outlined dense emit-value
+            map-options clearable />
         </div>
         <div class="col-12 col-md-3">
-          <q-select
-            v-model="filterJenisRombel"
-            :options="jenisRombelOptions"
-            label="Filter Jenis"
-            outlined
-            dense
-            emit-value
-            map-options
-            clearable
-          />
+          <q-select v-model="filterJenisRombel" :options="jenisRombelOptions" label="Filter Jenis" outlined dense
+            emit-value map-options clearable />
         </div>
       </q-card-section>
     </q-card>
 
     <!-- Table -->
     <q-card flat bordered class="bg-white">
-      <q-table
-        :rows="filteredClasses"
-        :columns="columns"
-        row-key="id"
-        flat
-        :loading="loading"
-        no-data-label="Belum ada kelas"
-      >
+      <q-table :rows="filteredClasses" :columns="columns" row-key="id" flat :loading="loading"
+        no-data-label="Belum ada kelas">
         <template v-slot:body-cell-nama="props">
           <q-td :props="props">
             <div class="text-weight-medium">{{ props.row.nama }}</div>
@@ -109,12 +70,8 @@
 
         <template v-slot:body-cell-jenis_rombel="props">
           <q-td :props="props" class="text-center">
-            <q-chip
-              dense
-              :color="jenisColor(props.row.jenis_rombel)"
-              text-color="white"
-              :label="props.row.jenis_rombel"
-            />
+            <q-chip dense :color="jenisColor(props.row.jenis_rombel)" text-color="white"
+              :label="props.row.jenis_rombel" />
           </q-td>
         </template>
 
@@ -141,14 +98,7 @@
             <q-btn flat round dense icon="edit" color="primary" @click="openEditDialog(props.row)">
               <q-tooltip>Edit</q-tooltip>
             </q-btn>
-            <q-btn
-              flat
-              round
-              dense
-              icon="delete"
-              color="negative"
-              @click="confirmDelete(props.row)"
-            >
+            <q-btn flat round dense icon="delete" color="negative" @click="confirmDelete(props.row)">
               <q-tooltip>Hapus</q-tooltip>
             </q-btn>
           </q-td>
@@ -157,36 +107,17 @@
     </q-card>
 
     <!-- Dialogs -->
-    <ClassFormDialog
-      v-model="dialogOpen"
-      :is-editing="isEditing"
-      :editing-id="editingId"
-      :initial-form="initialForm"
-      :submitting="submitting"
-      :tingkat-options="tingkatOptions"
-      :kurikulum-options="kurikulumOptions"
-      :jenis-rombel-options="jenisRombelOptions"
-      :teacher-options="teacherOptions"
-      :show-program-keahlian="showProgramKeahlian"
-      :ruang-options="ruangOptions"
-      :class-list="filteredClasses"
-      @submit="submitForm"
-    />
+    <ClassFormDialog v-model="dialogOpen" :is-editing="isEditing" :editing-id="editingId" :initial-form="initialForm"
+      :submitting="submitting" :tingkat-options="tingkatOptions" :kurikulum-options="kurikulumOptions"
+      :jenis-rombel-options="jenisRombelOptions" :teacher-options="teacherOptions"
+      :show-program-keahlian="showProgramKeahlian" :jurusan-options="jurusanOptions" :ruang-options="ruangOptions"
+      :class-list="filteredClasses" @submit="submitForm" />
 
-    <ClassImportDialog
-      v-model="importDialogOpen"
-      :import-step="importStep"
-      :import-preview="importPreview"
-      :import-errors="importErrors"
-      :importing="importing"
-      :downloading-template="downloadingTemplate"
-      :import-valid-count="importValidCount"
-      @update:import-step="importStep = $event"
-      @download-template="downloadTemplate"
-      @parse-import="parseImport"
-      @confirm-import="confirmImport"
-      @close="closeImportDialog"
-    />
+    <ClassImportDialog v-model="importDialogOpen" :import-step="importStep" :import-preview="importPreview"
+      :import-errors="importErrors" :importing="importing" :downloading-template="downloadingTemplate"
+      :import-valid-count="importValidCount" @update:import-step="importStep = $event"
+      @download-template="downloadTemplate" @parse-import="parseImport" @confirm-import="confirmImport"
+      @close="closeImportDialog" />
   </q-page>
 </template>
 
@@ -203,6 +134,7 @@ import { RoomService } from '@/services/admin/RoomService'
 const $q = useQuasar()
 
 const {
+  jurusanOptions,
   loading,
   errorState,
   searchQuery,

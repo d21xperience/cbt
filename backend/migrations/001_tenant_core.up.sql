@@ -27,16 +27,18 @@ CREATE TABLE IF NOT EXISTS exam_types (
     kode        TEXT NOT NULL UNIQUE,
     nama        TEXT NOT NULL,
     deskripsi   TEXT DEFAULT '',
+    is_active       INTEGER NOT NULL DEFAULT 0,
     created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_exam_types_kode ON exam_types(kode);
 
-INSERT OR IGNORE INTO exam_types (id, kode, nama, deskripsi) VALUES
-    ('etype-001', 'UTS',     'Ujian Tengah Semester', 'Ujian tengah semester ganjil/genap'),
-    ('etype-002', 'UAS',     'Ujian Akhir Semester',  'Ujian akhir semester ganjil/genap'),
-    ('etype-003', 'UH',      'Ulangan Harian',        'Ulangan per pertemuan / bab'),
-    ('etype-004', 'SUSULAN', 'Ujian Susulan',         'Ujian pengganti untuk peserta tidak hadir');
+INSERT OR IGNORE INTO exam_types (id, kode, nama, deskripsi, is_active) VALUES
+    ('etype-000', 'MU',     'Mode Ujian', 'Tidak ada ujian',1),
+    ('etype-001', 'UTS',     'Ujian Tengah Semester', 'Ujian tengah semester ganjil/genap',0),
+    ('etype-002', 'UAS',     'Ujian Akhir Semester',  'Ujian akhir semester ganjil/genap',0),
+    ('etype-003', 'UH',      'Ulangan Harian',        'Ulangan per pertemuan / bab',0),
+    ('etype-004', 'SUSULAN', 'Ujian Susulan',         'Ujian pengganti untuk peserta tidak hadir',0);
 
 
 -- ----- SCHOOL PROFILE (019) -----

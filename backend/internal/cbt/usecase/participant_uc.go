@@ -29,7 +29,7 @@ func NewParticipantUseCase(repo *sqlite.ParticipantDB, cipher *crypto.Cipher) *P
 }
 
 // PATCH: Tambahkan parameter periodID
-func (uc *ParticipantUseCase) ToggleExamMode(ctx context.Context, mode string, periodID string, students []domain.Siswa, tenantID string) error {
+func (uc *ParticipantUseCase) ToggleExamMode(ctx context.Context, mode string, periodID string, students []domain.Siswa, tenantID string, reset bool) error {
 	var creds []sqlite.EncryptedCredential
 
 	if tenantID == "" {
@@ -38,7 +38,7 @@ func (uc *ParticipantUseCase) ToggleExamMode(ctx context.Context, mode string, p
 
 	// Jika mode dinyalakan (bukan string kosong), generate password + qr_token baru.
 	// DELETE+INSERT di repo akan mencabut SEMUA kartu periode sebelumnya (desain).
-	if mode != "" {
+	if mode != "" && reset {
 		for _, s := range students {
 			if s.NISN == "" {
 				continue
@@ -62,7 +62,7 @@ func (uc *ParticipantUseCase) ToggleExamMode(ctx context.Context, mode string, p
 	}
 
 	// PATCH: Teruskan periodID ke repository
-	return uc.repo.ToggleExamModeAndReset(ctx, mode, periodID, creds)
+	return uc.repo.ToggleExamModeAndReset(ctx, mode, periodID, creds, reset)
 }
 
 // GetExamMode membaca status mode ujian dari tenant_settings.
@@ -87,7 +87,7 @@ func generateRandomPassword(length int) string {
 }
 
 // GetExamCards mengambil data kartu ujian dan mendekripsi password
-func (uc *ParticipantUseCase) GetExamCards(ctx context.Context, periodID, search, classID string) ([]domain.ExamCardDTO, error) {
+func (uc *ParticipantUseCase) GetExamCards(ctx context.Context, periodID, search, classID, examMode string) ([]domain.ExamCardDTO, error) {
 	rows, err := uc.repo.GetExamCards(ctx, periodID, search, classID)
 	if err != nil {
 		return nil, err
@@ -96,16 +96,33 @@ func (uc *ParticipantUseCase) GetExamCards(ctx context.Context, periodID, search
 	var cards []domain.ExamCardDTO
 	for _, row := range rows {
 		password := "<not-generated>"
-		if len(row.PasswordEnc) > 0 && len(row.PasswordIV) > 0 {
-			if plain, decErr := uc.cipher.Decrypt(row.PasswordEnc, row.PasswordIV); decErr == nil {
+		var enc, iv []byte
+		
+		// Pilih password berdasarkan mode
+		switch examMode {
+		case "UTS":
+			enc, iv = row.PasswordUTSEnc, row.PasswordUTSIV
+		case "UH":
+			enc, iv = row.PasswordUHEnc, row.PasswordUHIV
+		case "SIM":
+			enc, iv = row.PasswordSIMEnc, row.PasswordSIMIV
+		default: // UAS
+			enc, iv = row.PasswordEnc, row.PasswordIV
+		}
+
+		// Fallback ke password utama jika password mode kosong
+		if len(enc) == 0 {
+			enc, iv = row.PasswordEnc, row.PasswordIV
+		}
+
+		if len(enc) > 0 && len(iv) > 0 {
+			if plain, decErr := uc.cipher.Decrypt(enc, iv); decErr == nil {
 				password = plain
 			} else {
 				password = "<decrypt-error>"
 			}
 		}
 
-		// Auto-generate QR token jika belum ada (Lazy Generation).
-		// Pakai nisn (PK participant_credentials) agar konsisten dgn Arah B.
 		qrToken := row.QrToken
 		if qrToken == "" && row.NISN != "" {
 			qrToken = uuid.NewString()

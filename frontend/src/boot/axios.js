@@ -29,6 +29,24 @@ api.interceptors.request.use((config) => {
     }
   }
 
+  // ── Injeksi X-Exam-Mode (Source of Truth Ujian)
+  const examMode = LocalStorage.getItem('cbt_exam_mode')
+  if (examMode) {
+    config.headers['X-Exam-Mode'] = examMode
+  }
+
+  // ── Injeksi X-Academic-Period (Source of Truth Tahun Ajaran)
+  try {
+    // Kunci yang benar sesuai academic.js adalah 'cbt_academic_context'
+    const academicCtx = LocalStorage.getItem('cbt_academic_context')
+    const periodId = academicCtx?.active_period_id
+    if (periodId) {
+      config.headers['X-Academic-Period'] = periodId
+    }
+  } catch (e) {
+    console.warn('Gagal inject X-Academic-Period', e)
+  }
+
   if (config.skipAuth !== true) {
     const token = LocalStorage.getItem('cbt_token')
     if (token) {
@@ -52,51 +70,6 @@ api.interceptors.request.use((config) => {
 
   return config
 })
-
-// api.interceptors.response.use(
-//   (response) => response,
-//   (error) => {
-//     const status = error.response?.status
-//     const errCode = error.response?.data?.error
-
-//     // ── 401: clear all auth state
-//     if (status === 401) {
-//       LocalStorage.remove('cbt_token')
-//       LocalStorage.remove('cbt_role')
-//       LocalStorage.remove('cbt_user')
-//       LocalStorage.remove('cbt_eligible_exams')
-//       LocalStorage.remove('cbt_exam_id')
-//       LocalStorage.remove('cbt_exam_token') // ← NEW
-//     }
-
-//     // ── 403 tenant_mismatch (VER-002)
-//     if (status === 403 && errCode === 'tenant_mismatch') {
-//       // Clear auth + tenant
-//       LocalStorage.remove('cbt_token')
-//       LocalStorage.remove('cbt_role')
-//       LocalStorage.remove('cbt_user')
-//       LocalStorage.remove('cbt_eligible_exams')
-//       LocalStorage.remove('cbt_exam_id')
-//       LocalStorage.remove('cbt_exam_token') // ← NEW
-//       clearTenantSlug()
-
-//       // Notif + redirect ke landing
-//       Notify.create({
-//         type: 'negative',
-//         icon: 'error',
-//         message: 'Sesi tenant tidak cocok. Silakan pilih sekolah kembali.',
-//         position: 'top',
-//         timeout: 2000,
-//       })
-
-//       setTimeout(() => {
-//         window.location.href = window.location.origin + window.location.pathname + '#/'
-//       }, 800)
-//     }
-
-//     return Promise.reject(error)
-//   },
-// )
 
 api.interceptors.response.use(
   (response) => response,

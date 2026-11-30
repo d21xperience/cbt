@@ -13,6 +13,8 @@
           <template v-slot:avatar><q-icon name="assignment" color="primary" /></template>
           Mode Ujian Aktif: <b>{{ academicStore.exam_mode || 'Belum Dipilih' }}</b>
         </q-banner>
+
+        <!-- Dropdown Pembelajaran (Anchor) -->
         <div class="row q-col-gutter-x-sm">
           <div class="col-12">
             <q-select
@@ -26,6 +28,7 @@
               use-input
               input-debounce="200"
               :disable="isEditing"
+              hint="Pilih salah satu kelas sebagai representasi jadwal"
             />
           </div>
         </div>
@@ -41,13 +44,7 @@
 
         <div class="row q-col-gutter-sm">
           <div class="col-12 col-sm-6">
-            <q-input
-              v-model.number="form.durasi_menit"
-              type="number"
-              label="Durasi (menit)"
-              outlined
-              dense
-            />
+            <q-input v-model.number="form.durasi_menit" type="number" label="Durasi (menit)" outlined dense />
           </div>
           <div class="col-12 col-sm-6">
             <q-select
@@ -131,12 +128,20 @@ watch(
   (val) => {
     isOpen.value = val
     if (val) {
+      // Bersihkan form lama
       Object.keys(form).forEach((k) => delete form[k])
+      // Isi dengan data baru
       Object.assign(form, props.initialForm)
     }
   },
 )
 watch(isOpen, (val) => emit('update:modelValue', val))
 
-const onSubmit = () => emit('submit', { ...form })
+const onSubmit = () => {
+  // form adalah 'reactive', jadi tidak pakai .value
+  emit('submit', {
+    ...form,
+    id: props.initialForm?.id || form.id
+  })
+}
 </script>

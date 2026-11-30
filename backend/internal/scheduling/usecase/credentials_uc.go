@@ -21,28 +21,28 @@ func NewCredentialsUseCase(repo *repository.CredentialsDB, c *crypto.Cipher) *Cr
 
 // GenerateForExam — bulk generate untuk semua eligible participants di exam_id tertentu
 func (uc *CredentialsUseCase) GenerateForExam(ctx context.Context, examID string, generatedBy string, validDays int) ([]domain.ParticipantCredentialDTO, error) {
-	// Ambil NISN unik dari eligible_participants
-	nisnList, err := uc.listNISNByExam(ctx, examID)
+	// Ambil NIS unik dari eligible_participants
+	nisList, err := uc.listNISByExam(ctx, examID)
 	if err != nil {
 		return nil, err
 	}
-	if len(nisnList) == 0 {
+	if len(nisList) == 0 {
 		return nil, fmt.Errorf("tidak ada peserta eligible di exam %s", examID)
 	}
 
 	var results []domain.ParticipantCredentialDTO
-	for _, nisn := range nisnList {
-		dto, err := uc.GenerateOne(ctx, nisn, generatedBy, validDays)
+	for _, nis := range nisList {
+		dto, err := uc.GenerateOne(ctx, nis, generatedBy, validDays)
 		if err != nil {
-			return nil, fmt.Errorf("gagal generate untuk NISN %s: %w", nisn, err)
+			return nil, fmt.Errorf("gagal generate untuk NIS %s: %w", nis, err)
 		}
 		results = append(results, *dto)
 	}
 	return results, nil
 }
 
-// GenerateOne — generate untuk satu NISN
-func (uc *CredentialsUseCase) GenerateOne(ctx context.Context, nisn, generatedBy string, validDays int) (*domain.ParticipantCredentialDTO, error) {
+// GenerateOne — generate untuk satu NIS
+func (uc *CredentialsUseCase) GenerateOne(ctx context.Context, nis, generatedBy string, validDays int) (*domain.ParticipantCredentialDTO, error) {
 	plain, err := crypto.GenerateRandomPassword(6)
 	if err != nil {
 		return nil, err
@@ -53,8 +53,8 @@ func (uc *CredentialsUseCase) GenerateOne(ctx context.Context, nisn, generatedBy
 	}
 
 	cred := &domain.ParticipantCredential{
-		NISN:        nisn,
-		Username:    nisn,
+		NIS:         nis,
+		Username:    nis,
 		PasswordEnc: enc,
 		PasswordIV:  iv,
 		IsActive:    true,
@@ -71,7 +71,7 @@ func (uc *CredentialsUseCase) GenerateOne(ctx context.Context, nisn, generatedBy
 	}
 
 	return &domain.ParticipantCredentialDTO{
-		NISN:        cred.NISN,
+		NIS:         cred.NIS,
 		Username:    cred.Username,
 		Password:    plain, // plain hanya dikembalikan di response ini (sekali)
 		IsActive:    cred.IsActive,
@@ -93,7 +93,7 @@ func (uc *CredentialsUseCase) ViewByExamID(ctx context.Context, examID string) (
 			plain = "<decrypt-error>"
 		}
 		out = append(out, domain.ParticipantCredentialDTO{
-			NISN:        c.NISN,
+			NIS:         c.NIS,
 			Username:    c.Username,
 			Password:    plain,
 			IsActive:    c.IsActive,
@@ -104,9 +104,9 @@ func (uc *CredentialsUseCase) ViewByExamID(ctx context.Context, examID string) (
 	return out, nil
 }
 
-func (uc *CredentialsUseCase) listNISNByExam(ctx context.Context, examID string) ([]string, error) {
+func (uc *CredentialsUseCase) listNISByExam(ctx context.Context, examID string) ([]string, error) {
 	// reuse CredentialsDB.DB via repo — tambah method di repo
-	return uc.credRepo.ListNISNByExam(ctx, examID)
+	return uc.credRepo.ListNISByExam(ctx, examID)
 }
 
 // helper — mudah diganti di test

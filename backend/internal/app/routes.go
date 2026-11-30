@@ -20,6 +20,7 @@ import (
 func RegisterRoutes(app *fiber.App, cfg config.Config, infra *Infrastructure) *cbtHttp.CBTHandler {
 	// Global: TenantResolver (OPTIONAL — tidak fail kalau tidak ada tenant)
 	app.Use(middleware.TenantResolver(infra.TenantUC, cfg.DefaultTenantSubdomain))
+	app.Use(middleware.ContextScope())
 	log.Info().Msg("✅ TenantResolver (optional) aktif")
 
 	// Build handler
@@ -209,6 +210,8 @@ func registerTenantRoutes(tenantAPI fiber.Router, handler *cbtHttp.CBTHandler, i
 	)
 
 	// ---- Admin routes ----
+	tenantAPI.Get("/exam-mode", handler.HandleGetExamMode)
+
 	admin := tenantAPI.Group("/admin",
 		middleware.RequireRole("ADMIN", "SUPER_ADMIN"),
 		middleware.TenantGuard(), // ← NEW
@@ -233,7 +236,28 @@ func registerTenantRoutes(tenantAPI fiber.Router, handler *cbtHttp.CBTHandler, i
 }
 
 func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
+
 	admin.Get("/dashboard/stats", h.HandleDashboardStats)
+	// ===============================================
+	// Academic Periods
+	admin.Get("/academic-periods", h.HandleListAcademicPeriods)
+	admin.Post("/academic-periods", h.HandleCreateAcademicPeriod)
+	admin.Post("/academic-periods/:id/activate", h.HandleActivateAcademicPeriod)
+	// ===============================================
+	// School Profile
+	// ===============================================
+	admin.Get("/school-profile", h.HandleGetSchoolProfile)
+	admin.Put("/school-profile", h.HandleUpdateSchoolProfile)
+	// ===============================================
+	// Master Exam Types
+	admin.Get("/exam-types", h.HandleListExamTypes)
+	admin.Post("/exam-types", h.HandleCreateExamType)
+	// admin.Get("/exam-types/template", h.HandleExamTypesTemplate)
+	// admin.Post("/exam-types/import", h.HandleImportExamTypes)
+	admin.Put("/exam-types/:id", h.HandleUpdateExamType)
+	admin.Delete("/exam-types/:id", h.HandleDeleteExamType)
+	admin.Post("/exam-types/:id/activate", h.HandleActivateExamType)
+
 	// ===============================================
 	// PAYMENT
 	// ===============================================
@@ -279,6 +303,7 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	// ===============================================
 	admin.Post("/credentials/generate", h.HandleGenerateCredentials)
 	admin.Get("/credentials/view", h.HandleViewCredentials)
+
 	admin.Get("/proctors", h.HandleListProctors)
 	admin.Post("/proctors/assign", h.HandleAssignProctor)
 	// VER-007: Master Program Keahlian (self-service admin tenant)
@@ -293,24 +318,18 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Delete("/students/:id", h.HandleDeleteStudent)
 	admin.Get("/students/template", h.HandleStudentsTemplate)
 	admin.Post("/students/import", h.HandleImportStudents)
-
-	// FASE C.1: Academic Periods
-	admin.Get("/academic-periods", h.HandleListAcademicPeriods)
-	admin.Post("/academic-periods", h.HandleCreateAcademicPeriod)
-	admin.Post("/academic-periods/:id/activate", h.HandleActivateAcademicPeriod)
-	// BCR-4: Master Subjects
+	// ===============================================
+	// Subject
+	// ===============================================
 	admin.Get("/subjects", h.HandleListSubjects)
-
-	// BCR-5: Master Exam Types
-	admin.Get("/exam-types", h.HandleListExamTypes)
-	admin.Post("/exam-types", h.HandleCreateExamType)
-	admin.Get("/exam-types/template", h.HandleExamTypesTemplate)
-	admin.Post("/exam-types/import", h.HandleImportExamTypes)
-	admin.Put("/exam-types/:id", h.HandleUpdateExamType)
-	admin.Delete("/exam-types/:id", h.HandleDeleteExamType)
+	admin.Post("/subjects", h.HandleCreateSubject)
+	admin.Put("/subjects/:id", h.HandleUpdateSubject)
+	admin.Delete("/subjects/:id", h.HandleDeleteSubject)
+	admin.Get("/subjects/template", h.HandleSubjectsTemplate)
+	admin.Post("/subjects/import", h.HandleImportSubjects)
 
 	// EXAM SCHEDULE
-        admin.Post("/exam-schedules/sync", h.HandleSyncExamSchedules)
+	admin.Post("/exam-schedules/sync", h.HandleSyncExamSchedules)
 	admin.Get("/exam-schedules", h.HandleListExamSchedules)
 	admin.Post("/exam-schedules", h.HandleCreateExamSchedule)
 	admin.Put("/exam-schedules/:id", h.HandleUpdateExamSchedule)
@@ -320,7 +339,6 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Get("/exams/:id", h.HandleGetExam)
 	admin.Post("/exams/find-or-create", h.HandleFindOrCreateExam)
 	admin.Post("/exam-mode", h.HandleToggleExamMode)
-
 	// LESSON
 	admin.Get("/lessons", h.HandleListLessons)
 	admin.Post("/lessons", h.HandleCreateLesson)
@@ -328,15 +346,6 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Post("/lessons/import", h.HandleImportLessons)
 	admin.Put("/lessons/:id", h.HandleUpdateLesson)
 	admin.Delete("/lessons/:id", h.HandleDeleteLesson)
-	// ===============================================
-	// Subject
-	// ===============================================
-	admin.Post("/subjects", h.HandleCreateSubject)
-	admin.Put("/subjects/:id", h.HandleUpdateSubject)
-	admin.Delete("/subjects/:id", h.HandleDeleteSubject)
-	admin.Get("/subjects/template", h.HandleSubjectsTemplate)
-	admin.Post("/subjects/import", h.HandleImportSubjects)
-
 	// ===============================================
 	// TEACHER
 	// ===============================================
@@ -368,15 +377,11 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Post("/classes/import", h.HandleImportClasses)
 
 	// ===============================================
-	// BCR-2: School Profile
-	// ===============================================
-	admin.Get("/school-profile", h.HandleGetSchoolProfile)
-	admin.Put("/school-profile", h.HandleUpdateSchoolProfile)
-
-	// ===============================================
 	// BCR-1: Participants (derived)
 	// ===============================================
 	admin.Get("/participants", h.HandleListParticipants)
+	admin.Post("/participants/generate-passwords", h.HandleBulkGeneratePasswords)
+	admin.Post("/participants/bulk-update-password", h.HandleBulkUpdatePassword)
 	admin.Post("/participants/:id/reset-password", h.HandleResetParticipantPassword)
 	admin.Post("/participants/import-external", h.HandleImportExternalCSV)
 	// ===============================================

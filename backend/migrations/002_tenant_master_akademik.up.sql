@@ -1,14 +1,6 @@
 -- ============================================
--- BASELINE 003 — PERIODE AKADEMIK & TEMPORAL
--- Menggabungkan: 030, 031, 032, 033, 034
--- ============================================
-
--- ============================================
 -- BASELINE 002 — MASTER AKADEMIK (per-tenant DB)
--- Menggabungkan: 018, 019, 020, 021, 022, 023, 024, 025, 026, 027, 035, 036
 -- ============================================
-
--- ----- ROOMS (021 + 024: lokasi di-rename ke gedung) -----
 CREATE TABLE IF NOT EXISTS rooms (
     id         TEXT PRIMARY KEY,
     nama       TEXT NOT NULL,
@@ -18,8 +10,6 @@ CREATE TABLE IF NOT EXISTS rooms (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-
--- ----- CLASSES (020 + 021 + 022 + 032 + 034) -----
 CREATE TABLE IF NOT EXISTS classes (
     id                  TEXT PRIMARY KEY,
     nama                TEXT NOT NULL,
@@ -87,19 +77,14 @@ CREATE TABLE IF NOT EXISTS siswa (
     nama           TEXT NOT NULL,
     jenis_kelamin  TEXT NOT NULL DEFAULT 'L',
     tanggal_lahir  TEXT,
-    -- kelas_id       TEXT NOT NULL,
-    -- kelas_nama     TEXT NOT NULL,
-    -- status         TEXT NOT NULL DEFAULT 'AKTIF',
     photo_url      TEXT,
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_siswa_nis    ON siswa(nis);
 CREATE INDEX IF NOT EXISTS idx_siswa_nisn   ON siswa(nisn);
--- CREATE INDEX IF NOT EXISTS idx_siswa_kelas  ON siswa(kelas_id);
--- CREATE INDEX IF NOT EXISTS idx_siswa_status ON siswa(status);
 
--- ----- LESSONS (027 + 034) -----
+-- ----- LESSONS  -----
 CREATE TABLE IF NOT EXISTS lessons (
     id                  TEXT PRIMARY KEY,
     subject_id          TEXT NOT NULL,
@@ -115,7 +100,7 @@ CREATE INDEX IF NOT EXISTS idx_lessons_teacher    ON lessons(teacher_id);
 CREATE INDEX IF NOT EXISTS idx_lessons_period_fk  ON lessons(academic_period_id);
 
 
--- ----- PROCTOR ASSIGNMENTS (010) -----
+-- ----- PROCTOR ASSIGNMENTS  -----
 CREATE TABLE IF NOT EXISTS proctor_assignments (
     id           TEXT PRIMARY KEY,
     proctor_id   TEXT NOT NULL,
@@ -129,12 +114,18 @@ CREATE INDEX IF NOT EXISTS idx_proctor_assign_session ON proctor_assignments(ses
 CREATE INDEX IF NOT EXISTS idx_proctor_assign_proctor ON proctor_assignments(proctor_id);
 
 
--- ----- PARTICIPANT CREDENTIALS (008 + 012 + 040) -----
+-- ----- PARTICIPANT CREDENTIALS  -----
 CREATE TABLE IF NOT EXISTS participant_credentials (
-    nisn                TEXT PRIMARY KEY,
+    nis                TEXT PRIMARY KEY,
     username            TEXT NOT NULL UNIQUE,
     password_enc        BLOB NOT NULL,
     password_iv         BLOB NOT NULL,
+    password_uts_enc    BLOB NULL,
+    password_uts_iv     BLOB NULL,
+    password_uh_enc     BLOB NULL,
+    password_uh_iv      BLOB NULL,    
+    password_sim_enc     BLOB NULL,
+    password_sim_iv      BLOB NULL,    
     is_active           INTEGER NOT NULL DEFAULT 1,
     valid_until         DATETIME NULL,
     qr_token            TEXT,
@@ -149,3 +140,16 @@ CREATE INDEX IF NOT EXISTS idx_cred_tenant               ON participant_credenti
 CREATE INDEX IF NOT EXISTS idx_cred_tenant_username      ON participant_credentials(tenant_id, username);
 CREATE INDEX IF NOT EXISTS idx_cred_qr_token             ON participant_credentials(qr_token);
 CREATE INDEX IF NOT EXISTS idx_cred_revoked              ON participant_credentials(is_revoked);
+
+CREATE TABLE jurusan (
+	program_keahlian_id TEXT PRIMARY KEY,
+    kode_program_keahlian TEXT NOT NULL,
+	nama_program_keahlian TEXT NOT NULL,
+	bidang_keahlian_id TEXT NOT NULL,
+	nama_bidang_keahlian TEXT NOT NULL
+);
+INSERT INTO jurusan VALUES ('prog-tkj',	'TKJ', 'Teknik Komputer dan Jaringan','TI','Teknologi Informasi');		
+INSERT INTO jurusan VALUES ('prog-tkr',	'TKR',	'Teknik Kendaraan Ringan','OTO','Teknologi Otomotif');	
+INSERT INTO jurusan VALUES ('prog-tbsm',	'TBSM',	'Teknik Bisnis Sepeda Motor','OTO','Teknologi Otomotif');		
+INSERT INTO jurusan VALUES ('prog-akl',	'AKL',	'Akuntansi dan Keuangan Lembaga', 'BISNIS','Bisnis dan Manajemen');	
+INSERT INTO jurusan VALUES ('prog-mplb',	'MPLB',	'Manajemen Perkantoran & Layanan Bisnis', 'BISNIS','Bisnis dan Manajemen');	 

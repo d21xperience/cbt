@@ -1,0 +1,912 @@
+
+#!/usr/bin/env bash
+# CBT Engine deployment helper.
+# Run from repository root in Git Bash.
+set -Eeuo pipefail
+# Cegah GitBash merusak path Linux saat dikirim ke WSL
+export MSYS_NO_PATHCONV=1
+VPS="${VPS:-root@116.212.72.33}"
+DOMAIN="ujian.pw"
+
+BACKEND_DIR="/opt/cbt/backend"
+FRONTEND_LINK="/var/www/cbt/frontend"
+
+PLATFORM_DB_LOCAL="data/platform/platform.db"
+TENANT_ID="33f45f0c-5c0b-4297-beb8-7ecb7d675fe5"
+TENANT_DB_LOCAL="data/tenants/$TENANT_ID/cbt.db"
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+BACKEND_SRC="$ROOT_DIR/backend"
+FRONTEND_SRC="$ROOT_DIR/frontend"
+
+MODE="${1:---all}"
+RELEASE_ID="$(date +%Y%m%d-%H%M%S)"
+TMP_DIR="$(mktemp -d)"
+
+cleanup() {
+  rm -rf -- "$TMP_DIR"
+}
+trap cleanup EXIT
+
+log() {
+  printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"
+}
+
+die() {
+  printf '\nERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "Perintah '$1' tidak ditemukan."
+}
+
+wsl_path() {
+  local input="${1:?wsl_path: butuh argumen path}"
+  local windows_path linux_path rc
+
+  command -v cygpath -am >/dev/null 2>&1 || {
+    printf 'ERROR: cygpath tidak tersedia (jalankan di Git Bash, bukan CMD/PowerShell)\n' >&2
+    return 1
+  }
+  command -v wsl wslpath -u >/dev/null 2>&1 || {
+    printf 'ERROR: wsl tidak tersedia di PATH\n' >&2
+    return 1
+  }
+
+  # GUNAKAN -am (forward slash) BUKAN -aw (backslash)
+  # GitBash akan memakan backslash jika menggunakan -aw
+  windows_path="$(cygpath -am "$input")" || {
+    printf 'ERROR: cygpath -am gagal untuk: %s\n' "$input" >&2
+    return 1
+  }
+
+  # Panggil wslpath langsung
+  linux_path="$(wsl wslpath -u "$windows_path" 2>/dev/null)" || rc=$?
+
+  # Trim CR/LF (GitBash kadang menyelipkan CR)
+  linux_path="${linux_path%$'\r'}"
+  linux_path="${linux_path%$'\n'}"
+
+  if [[ -z "$linux_path" || "$linux_path" == "." ]]; then
+    printf 'ERROR: wslpath gagal konversi\n' >&2
+    printf '  input         : %s\n' "$input"       >&2
+    printf '  windows_path  : %s\n' "$windows_path" >&2
+    printf '  linux_path    : "%s"\n' "$linux_path" >&2
+    printf '  rc            : %s\n' "${rc:-0}"       >&2
+    return 1
+  fi
+
+  printf '%s\n' "$linux_path"
+}
+
+usage() {
+  cat <<'HELP'
+CBT Engine deployment
+
+Usage:
+  ./deploy.sh --check      Periksa prasyarat lokal dan VPS
+  ./deploy.sh --backend    Build dan deploy backend + database lokal
+  ./deploy.sh --frontend   Build dan deploy frontend PWA
+  ./deploy.sh --all        Deploy backend lalu frontend
+  ./deploy.sh --logs       Tampilkan status dan log layanan
+  ./deploy.sh --help       Tampilkan bantuan
+
+Environment override:
+  VPS=root@IP ./deploy.sh --check
+
+Catatan:
+- Tidak menjalankan git add/commit/push.
+- Backend dibangun secara lokal melalui WSL.
+- Database platform dan tenant lokal menggantikan database dummy VPS.
+- Migrasi platform dijalankan otomatis saat backend startup.
+- .env, Redis, dan konfigurasi Nginx tidak ditimpa.
+- Backup binary lama tetap disimpan untuk rollback.
+HELP
+}
+
+check_common() {
+  require_cmd ssh
+  require_cmd scp
+  require_cmd tar
+  require_cmd curl
+
+  [[ -d "$BACKEND_SRC" ]] || die "Direktori backend tidak ditemukan."
+  [[ -f "$BACKEND_SRC/go.mod" ]] || die "backend/go.mod tidak ditemukan."
+
+  [[ -d "$FRONTEND_SRC" ]] || die "Direktori frontend tidak ditemukan."
+  [[ -f "$FRONTEND_SRC/package-lock.json" ]] || die "package-lock.json tidak ditemukan."
+}
+
+check_backend_local() {
+  check_common
+
+  require_cmd wsl
+  require_cmd cygpath
+  require_cmd python
+
+  [[ -s "$BACKEND_SRC/$PLATFORM_DB_LOCAL" ]] ||
+    die "Platform DB lokal tidak ditemukan: $BACKEND_SRC/$PLATFORM_DB_LOCAL"
+
+  [[ -s "$BACKEND_SRC/$TENANT_DB_LOCAL" ]] ||
+    die "Tenant DB lokal tidak ditemukan: $BACKEND_SRC/$TENANT_DB_LOCAL"
+
+  log "Memeriksa WSL, Go, dan GCC"
+
+  MSYS_NO_PATHCONV=1 wsl bash -c '
+    export PATH=/usr/local/go/bin:/usr/bin:/bin
+    command -v go >/dev/null
+    command -v gcc >/dev/null
+    go version
+    gcc --version | head -1
+  ' || die "WSL belum siap untuk build backend."
+}
+
+check_frontend_local() {
+  check_common
+  require_cmd node
+  require_cmd npm
+}
+
+remote_infra_check() {
+  log "Pemeriksaan infrastruktur VPS"
+
+  ssh -o BatchMode=yes -o ConnectTimeout=10 "$VPS" 'bash -s' <<'REMOTE'
+set -Eeuo pipefail
+
+fail() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+command -v curl >/dev/null || fail "curl tidak ditemukan"
+command -v tar >/dev/null || fail "tar tidak ditemukan"
+
+[[ -d /opt/cbt/backend ]] || fail "/opt/cbt/backend tidak ditemukan"
+[[ -L /opt/cbt/backend/.env ]] || fail ".env bukan symlink"
+[[ "$(readlink -f /opt/cbt/backend/.env)" == "/etc/cbt/.env" ]] ||
+  fail ".env tidak mengarah ke /etc/cbt/.env"
+
+[[ -r /etc/cbt/.env ]] || fail "/etc/cbt/.env tidak dapat dibaca"
+[[ -d /var/lib/cbt/platform ]] || fail "Direktori platform DB tidak ditemukan"
+[[ -d /var/lib/cbt/tenants ]] || fail "Direktori tenant DB tidak ditemukan"
+[[ -d /var/www/cbt ]] || fail "/var/www/cbt tidak ditemukan"
+
+for svc in nginx redis-server; do
+  systemctl is-active --quiet "$svc" || fail "Service $svc tidak aktif"
+done
+
+for expected in \
+  'APP_ENV=production' \
+  'APP_PORT=:8082' \
+  'DB_SOURCE=/var/lib/cbt/cbt.db' \
+  'REDIS_ADDR=127.0.0.1:6379' \
+  'PLATFORM_DB_PATH=/var/lib/cbt/platform/platform.db' \
+  'TENANT_BASE_PATH=/var/lib/cbt'; do
+  grep -qxF "$expected" /etc/cbt/.env ||
+    fail "Konfigurasi tidak sesuai: $expected"
+done
+
+id cbt >/dev/null 2>&1 || fail "User sistem cbt tidak ditemukan"
+
+printf 'OS: '
+. /etc/os-release
+echo "$PRETTY_NAME"
+
+printf 'Disk: '
+df -h /opt/cbt /var/lib/cbt /var/www/cbt
+
+printf 'Memory: '
+awk '/MemAvailable/ {printf "%.0f MiB available\n", $2/1024}' /proc/meminfo
+
+echo "Infrastruktur VPS: OK"
+REMOTE
+
+  log "Infrastruktur VPS siap."
+}
+
+remote_health_check() {
+  log "Pemeriksaan kesehatan backend VPS"
+
+  ssh "$VPS" '
+    set -e
+    systemctl is-active --quiet cbt-backend
+    curl -fsS --max-time 5 http://127.0.0.1:8082/health
+  ' || die "Backend VPS tidak aktif atau health check gagal."
+}
+
+show_logs() {
+  ssh "$VPS" 'bash -s' <<'REMOTE'
+set +e
+
+systemctl --no-pager --full status cbt-backend nginx redis-server
+
+echo
+echo "===== BACKEND JOURNAL ====="
+journalctl -u cbt-backend -n 80 --no-pager
+
+echo
+echo "===== BACKEND ERROR LOG ====="
+tail -n 80 /var/log/cbt/backend.err.log 2>/dev/null
+
+echo
+echo "===== NGINX ERROR LOG ====="
+tail -n 80 /var/log/nginx/cbt.error.log 2>/dev/null
+REMOTE
+}
+
+# ------------------------------------------------------------
+# DATABASE SNAPSHOT DAN VALIDASI LOKAL
+# ------------------------------------------------------------
+
+prepare_database_snapshot() {
+  log "Membuat snapshot SQLite lokal"
+
+  mkdir -p "$TMP_DIR/db/platform"
+  mkdir -p "$TMP_DIR/db/tenants/$TENANT_ID"
+
+  # 1. Konversi path ke format Windows murni (C:\...) 
+  # Agar bisa dibaca oleh Python for Windows
+  local win_backend win_output
+  win_backend="$(cygpath -w "$BACKEND_SRC")"
+  win_output="$(cygpath -w "$TMP_DIR/db")"
+
+  # 2. Kirim variabel win_backend dan win_output, BUKAN $BACKEND_SRC
+  python - "$win_backend" "$win_output" "$TENANT_ID" <<'PY'
+import os
+import sqlite3
+import sys
+
+root, output, expected_id = sys.argv[1:4]
+
+platform_source = os.path.join(root, "data", "platform", "platform.db")
+tenant_source = os.path.join(root, "data", "tenants", expected_id, "cbt.db")
+
+platform_target = os.path.join(output, "platform", "platform.db")
+tenant_target = os.path.join(output, "tenants", expected_id, "cbt.db")
+
+def backup_and_validate(source, target):
+    if not os.path.isfile(source):
+        raise RuntimeError(f"Database tidak ditemukan: {source}")
+
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+
+    src = sqlite3.connect(source, timeout=30)
+    dst = sqlite3.connect(target)
+
+    try:
+        src.backup(dst)
+
+        result = dst.execute("PRAGMA integrity_check").fetchone()[0]
+        if result != "ok":
+            raise RuntimeError(f"integrity_check gagal: {result}")
+
+        fk_errors = dst.execute("PRAGMA foreign_key_check").fetchall()
+        if fk_errors:
+            raise RuntimeError(
+                f"foreign_key_check menemukan {len(fk_errors)} masalah"
+            )
+    finally:
+        dst.close()
+        src.close()
+
+    print(f"OK: {target}")
+
+backup_and_validate(platform_source, platform_target)
+
+# Pastikan platform DB memang menunjuk tenant proyek ini.
+db = sqlite3.connect(platform_target)
+try:
+    row = db.execute(
+        "SELECT tenant_id, db_path, status "
+        "FROM tenants WHERE subdomain = ?",
+        ("smkpasja",)
+    ).fetchone()
+
+    if not row:
+        raise RuntimeError("Tenant subdomain smkpasja tidak ditemukan")
+
+    tenant_id, db_path, status = row
+
+    if tenant_id != expected_id:
+        raise RuntimeError(
+            f"Tenant ID tidak sesuai: {tenant_id}"
+        )
+
+    normalized = db_path.replace("\\", "/").lstrip("./")
+    expected_path = f"tenants/{expected_id}/cbt.db"
+
+    if normalized != expected_path:
+        raise RuntimeError(
+            f"DBPath tenant tidak sesuai: {db_path}"
+        )
+
+    if status != "ACTIVE":
+        raise RuntimeError(f"Status tenant bukan ACTIVE: {status}")
+
+    print(f"Tenant terverifikasi: {tenant_id}")
+    print(f"DBPath: {db_path}")
+finally:
+    db.close()
+
+backup_and_validate(tenant_source, tenant_target)
+
+print("Snapshot database dan validasi berhasil.")
+PY
+
+  [[ -s "$TMP_DIR/db/platform/platform.db" ]] ||
+    die "Snapshot platform DB gagal."
+
+  [[ -s "$TMP_DIR/db/tenants/$TENANT_ID/cbt.db" ]] ||
+    die "Snapshot tenant DB gagal."
+}
+
+# ------------------------------------------------------------
+# BUILD BACKEND DI WSL
+# ------------------------------------------------------------
+
+build_backend() {
+  log "Build backend Linux melalui WSL"
+
+  local wsl_backend
+  local wsl_output
+
+  wsl_backend="$(wsl_path "$BACKEND_SRC")" || die "Gagal konversi path backend."
+  wsl_output="$(wsl_path "$TMP_DIR/cbt-server")" || die "Gagal konversi path output."
+
+  echo "DEBUG: BACKEND_WSL = '$wsl_backend'"
+
+  # Perhatikan: -ldflags sekarang menggunakan single quote ('-s -w')
+  MSYS_NO_PATHCONV=1 wsl bash -c "
+    set -Eeuo pipefail
+    export PATH=/usr/local/go/bin:/usr/bin:/bin
+    export CGO_ENABLED=1
+    export GOOS=linux
+    export GOARCH=amd64
+    export GOMAXPROCS=1
+    export GOGC=50
+
+    echo 'Pindah ke direktori: $wsl_backend'
+    cd '$wsl_backend'
+    pwd
+    go build -p 1 -ldflags='-s -w' -o '$wsl_output' ./cmd/server
+  " || die "Build backend melalui WSL gagal."
+
+  [[ -s "$TMP_DIR/cbt-server" ]] ||
+    die "Binary backend tidak dihasilkan."
+
+  log "Memeriksa format binary"
+
+  local file_output
+  file_output="$(MSYS_NO_PATHCONV=1 wsl bash -c "file '$wsl_output'")"
+
+  echo "$file_output"
+
+  [[ "$file_output" == *"ELF 64-bit"* ]] ||
+    die "Hasil build bukan binary Linux ELF 64-bit."
+}
+
+# ------------------------------------------------------------
+# DEPLOY BACKEND DAN DATABASE
+# ------------------------------------------------------------
+
+deploy_backend() {
+  local SKIP_BUILD=0
+  if [[ "${1:-}" == "--retry" ]]; then
+    SKIP_BUILD=1
+  fi
+
+  local RELEASE_CACHE_DIR="$(pwd)/tmp/releases"
+  mkdir -p "$RELEASE_CACHE_DIR"
+  local CACHED_ARCHIVE="$RELEASE_CACHE_DIR/backend-latest.tar.gz"
+  local CACHED_META="$RELEASE_CACHE_DIR/backend-latest.meta"
+
+  if (( SKIP_BUILD == 1 )); then
+    [[ -s "$CACHED_ARCHIVE" && -s "$CACHED_META" ]] || \
+      die "Paket rilis lokal tidak ditemukan. Jalankan ./deploy.sh --backend terlebih dahulu."
+    source "$CACHED_META"
+    log "Melanjutkan upload paket rilis tersimpan (Release ID: $RELEASE_ID)"
+  else
+    check_backend_local
+    remote_infra_check
+
+    prepare_database_snapshot
+    build_backend
+
+    log "Membuat paket backend dan database ke folder permanen lokal"
+
+    mkdir -p "$TMP_DIR/package"
+    cp "$TMP_DIR/cbt-server" "$TMP_DIR/package/cbt-server"
+    cp "$TMP_DIR/db/platform/platform.db" "$TMP_DIR/package/platform.db"
+
+    mkdir -p "$TMP_DIR/package/tenants/$TENANT_ID"
+    cp "$TMP_DIR/db/tenants/$TENANT_ID/cbt.db" \
+      "$TMP_DIR/package/tenants/$TENANT_ID/cbt.db"
+
+    tar -C "$TMP_DIR/package" -czf "$CACHED_ARCHIVE" .
+    cat > "$CACHED_META" <<EOF
+RELEASE_ID="$RELEASE_ID"
+TENANT_ID="$TENANT_ID"
+EOF
+  fi
+
+    log "Upload paket ke VPS via WSL rsync (mendukung resume)"
+
+  local WIN_ARCHIVE_FWD
+  WIN_ARCHIVE_FWD=$(cygpath -m "$CACHED_ARCHIVE")
+  local WSL_ARCHIVE
+  WSL_ARCHIVE=$(wsl wslpath -u "$WIN_ARCHIVE_FWD" | tr -d '\r')
+
+  [[ -n "$WSL_ARCHIVE" ]] || die "Gagal mengonversi path WSL untuk $CACHED_ARCHIVE"
+
+  local REMOTE_PARTIAL="/tmp/cbt-backend-upload.tar.gz"
+
+  wsl rsync -avP --partial --inplace --timeout=60 \
+    -e "ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=10 -o IPQoS=throughput -o BatchMode=yes" \
+    "$WSL_ARCHIVE" \
+    "$VPS:$REMOTE_PARTIAL" || \
+    die "Upload gagal (rsync). Jalankan './deploy.sh --retry-backend' untuk melanjutkan dari posisi terakhir."
+
+  ssh "$VPS" "mv -f '$REMOTE_PARTIAL' '/tmp/cbt-backend-$RELEASE_ID.tar.gz'" || \
+    die "Gagal memfinalisasi arsip di VPS"
+
+
+  log "Aktivasi backend dan penggantian database"
+
+  ssh "$VPS" bash -s -- "$RELEASE_ID" "$TENANT_ID" <<'REMOTE'
+set -Eeuo pipefail
+
+
+id="$1"
+tenant_id="$2"
+
+base=/opt/cbt
+active="$base/backend"
+stage="$base/deploy-staging/backend-$id"
+backup="$base/deploy-backups/backend/$id"
+
+archive="/tmp/cbt-backend-$id.tar.gz"
+
+platform_db=/var/lib/cbt/platform/platform.db
+tenant_db="/var/lib/cbt/tenants/$tenant_id/cbt.db"
+
+newbin="$active/.cbt-server.new-$id"
+new_platform="$platform_db.new-$id"
+new_tenant="$tenant_db.new-$id"
+
+old_binary=0
+old_platform=0
+old_tenant=0
+service_stopped=0
+binary_changed=0
+platform_changed=0
+tenant_changed=0
+
+rollback() {
+  rc=$?
+
+  if (( rc != 0 )); then
+    echo "Deployment gagal. Memulai rollback..." >&2
+
+    systemctl stop cbt-backend >/dev/null 2>&1 || true
+
+    if (( binary_changed == 1 )); then
+      if (( old_binary == 1 )); then
+        install -o root -g root -m 0755 \
+          "$backup/cbt-server" "$newbin.rollback"
+        mv -fT "$newbin.rollback" "$active/cbt-server"
+      fi
+    fi
+
+    if (( platform_changed == 1 )); then
+      if (( old_platform == 1 )); then
+        cp -p "$backup/platform.db" "$platform_db"
+      else
+        rm -f "$platform_db"
+      fi
+    fi
+
+    if (( tenant_changed == 1 )); then
+      if (( old_tenant == 1 )); then
+        cp -p "$backup/tenant.db" "$tenant_db"
+      else
+        rm -f "$tenant_db"
+      fi
+    fi
+
+    if (( service_stopped == 1 )); then
+      systemctl start cbt-backend || true
+    fi
+
+    echo "Rollback selesai. Periksa journal backend." >&2
+  fi
+
+  rm -f "$newbin" "$new_platform" "$new_tenant" "$archive"
+  exit "$rc"
+}
+
+trap rollback EXIT
+
+[[ -s "$archive" ]] || {
+  echo "Arsip backend tidak ditemukan" >&2
+  exit 1
+}
+
+[[ -L "$active/.env" ]] || {
+  echo ".env backend bukan symlink" >&2
+  exit 1
+}
+
+[[ "$(readlink -f "$active/.env")" == "/etc/cbt/.env" ]] || {
+  echo "Target .env berubah; deployment dibatalkan" >&2
+  exit 1
+}
+
+for expected in \
+  'APP_ENV=production' \
+  'APP_PORT=:8082' \
+  'DB_SOURCE=/var/lib/cbt/cbt.db' \
+  'REDIS_ADDR=127.0.0.1:6379' \
+  'PLATFORM_DB_PATH=/var/lib/cbt/platform/platform.db' \
+  'TENANT_BASE_PATH=/var/lib/cbt'; do
+  grep -qxF "$expected" /etc/cbt/.env || {
+    echo "Konfigurasi tidak sesuai: $expected" >&2
+    exit 1
+  }
+done
+
+mkdir -p "$base/deploy-staging" "$base/deploy-backups/backend"
+mkdir -p "$backup"
+mkdir -p "$(dirname "$tenant_db")"
+
+[[ ! -e "$stage" ]] || {
+  echo "Staging release sudah ada" >&2
+  exit 1
+}
+
+mkdir -p "$stage"
+tar -xzf "$archive" -C "$stage"
+
+[[ -s "$stage/cbt-server" ]] || {
+  echo "Binary baru tidak ditemukan" >&2
+  exit 1
+}
+
+[[ -s "$stage/platform.db" ]] || {
+  echo "Platform DB baru tidak ditemukan" >&2
+  exit 1
+}
+
+[[ -s "$stage/tenants/$tenant_id/cbt.db" ]] || {
+  echo "Tenant DB baru tidak ditemukan" >&2
+  exit 1
+}
+
+# Pastikan binary lama tersedia untuk rollback.
+[[ -s "$active/cbt-server" ]] || {
+  echo "Binary lama tidak ditemukan; rollback tidak dapat dijamin" >&2
+  exit 1
+}
+
+cp -p "$active/cbt-server" "$backup/cbt-server"
+old_binary=1
+
+systemctl stop cbt-backend
+service_stopped=1
+
+# Pastikan folder tenant dimiliki oleh user cbt:cbt
+chown -R cbt:cbt "$(dirname "$tenant_db")" /var/lib/cbt/platform
+
+# Hapus sisa file WAL/SHM lama agar tidak bentrok dengan DB baru
+rm -f "${platform_db}-wal" "${platform_db}-shm" \
+      "${tenant_db}-wal" "${tenant_db}-shm"
+
+
+# Backup database dummy hanya sementara selama deployment.
+if [[ -f "$platform_db" ]]; then
+  cp -p "$platform_db" "$backup/platform.db"
+  old_platform=1
+fi
+
+if [[ -f "$tenant_db" ]]; then
+  cp -p "$tenant_db" "$backup/tenant.db"
+  old_tenant=1
+fi
+
+# Pasang file baru terlebih dahulu sebagai file sementara.
+install -o cbt -g cbt -m 0640 \
+  "$stage/platform.db" "$new_platform"
+
+install -o cbt -g cbt -m 0640 \
+  "$stage/tenants/$tenant_id/cbt.db" "$new_tenant"
+
+install -o root -g root -m 0755 \
+  "$stage/cbt-server" "$newbin"
+
+# Ganti database.
+mv -fT "$new_platform" "$platform_db"
+platform_changed=1
+
+mv -fT "$new_tenant" "$tenant_db"
+tenant_changed=1
+
+# Ganti binary.
+mv -fT "$newbin" "$active/cbt-server"
+binary_changed=1
+
+# Migrasi platform otomatis berlangsung saat aplikasi startup.
+systemctl start cbt-backend
+
+healthy=0
+
+for n in $(seq 1 20); do
+  if curl -fsS --max-time 4 \
+    http://127.0.0.1:8082/health | grep -q '"status":"OK"'; then
+    healthy=1
+    break
+  fi
+
+  sleep 2
+done
+
+if (( healthy != 1 )); then
+  echo "Health check backend gagal" >&2
+  journalctl -u cbt-backend -n 80 --no-pager >&2
+  exit 1
+fi
+
+# Startup dan health check berhasil.
+# Database dummy lama tidak lagi diperlukan.
+rm -f "$backup/platform.db" "$backup/tenant.db"
+
+echo "Backend berhasil diaktifkan."
+echo "Tenant: $tenant_id"
+echo "Platform DB: $platform_db"
+echo "Tenant DB: $tenant_db"
+echo "Binary lama: $backup/cbt-server"
+
+trap - EXIT
+rm -f "$archive"
+REMOTE
+
+  log "Deployment backend selesai."
+}
+
+# ------------------------------------------------------------
+# FRONTEND
+# ------------------------------------------------------------
+
+build_frontend() {
+  local TARGET_ARCHIVE="$1"
+  log "Build frontend PWA di komputer lokal"
+
+  (
+    cd "$FRONTEND_SRC"
+    npm ci
+    npm run build -- -m pwa
+  )
+
+  [[ -s "$FRONTEND_SRC/dist/pwa/index.html" ]] ||
+    die "dist/pwa/index.html tidak dihasilkan."
+
+  [[ -s "$FRONTEND_SRC/dist/pwa/sw.js" ]] ||
+    die "dist/pwa/sw.js tidak dihasilkan."
+
+  [[ -s "$FRONTEND_SRC/dist/pwa/manifest.json" ]] ||
+    die "dist/pwa/manifest.json tidak dihasilkan."
+
+  tar -C "$FRONTEND_SRC/dist/pwa" \
+    -czf "$TARGET_ARCHIVE" .
+
+  log "Paket frontend siap di $TARGET_ARCHIVE"
+}
+
+deploy_frontend() {
+  local SKIP_BUILD=0
+  if [[ "${1:-}" == "--retry" ]]; then
+    SKIP_BUILD=1
+  fi
+
+  local RELEASE_CACHE_DIR="$(pwd)/tmp/releases"
+  mkdir -p "$RELEASE_CACHE_DIR"
+  local CACHED_ARCHIVE="$RELEASE_CACHE_DIR/frontend-latest.tar.gz"
+  local CACHED_META="$RELEASE_CACHE_DIR/frontend-latest.meta"
+
+  if (( SKIP_BUILD == 1 )); then
+    [[ -s "$CACHED_ARCHIVE" && -s "$CACHED_META" ]] || \
+      die "Paket rilis frontend lokal tidak ditemukan. Jalankan ./deploy.sh --frontend terlebih dahulu."
+    source "$CACHED_META"
+    log "Melanjutkan upload paket frontend tersimpan (Release ID: $RELEASE_ID)"
+  else
+    check_frontend_local
+    remote_infra_check
+
+    build_frontend "$CACHED_ARCHIVE"
+    cat > "$CACHED_META" <<EOF
+RELEASE_ID="$RELEASE_ID"
+EOF
+  fi
+
+  log "Upload frontend ke VPS via WSL rsync (mendukung resume)"
+
+  local WIN_ARCHIVE_FWD
+  WIN_ARCHIVE_FWD=$(cygpath -m "$CACHED_ARCHIVE")
+  local WSL_ARCHIVE
+  WSL_ARCHIVE=$(wsl wslpath -u "$WIN_ARCHIVE_FWD" | tr -d '\r')
+
+  [[ -n "$WSL_ARCHIVE" ]] || die "Gagal mengonversi path WSL untuk $CACHED_ARCHIVE"
+
+  local REMOTE_PARTIAL="/tmp/cbt-frontend-upload.tar.gz"
+
+  wsl rsync -avP --partial --inplace --timeout=60 \
+    -e "ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=10 -o IPQoS=throughput -o BatchMode=yes" \
+    "$WSL_ARCHIVE" \
+    "$VPS:$REMOTE_PARTIAL" || \
+    die "Upload frontend gagal (rsync). Jalankan './deploy.sh --retry-frontend' untuk melanjutkan."
+
+  ssh "$VPS" "mv -f '$REMOTE_PARTIAL' '/tmp/cbt-frontend-$RELEASE_ID.tar.gz'" || \
+    die "Gagal memfinalisasi arsip frontend di VPS"
+
+  ssh "$VPS" bash -s -- "$RELEASE_ID" "$DOMAIN" <<'REMOTE'
+set -Eeuo pipefail
+
+id="$1"
+domain="$2"
+
+base=/var/www/cbt
+link="$base/frontend"
+release="$base/releases/frontend/$id"
+backup="$base/deploy-backups/frontend/$id"
+archive="/tmp/cbt-frontend-$id.tar.gz"
+
+old_target=""
+first_install=0
+switched=0
+
+rollback() {
+  rc=$?
+
+  if (( rc != 0 )); then
+    echo "Deployment frontend gagal; rollback..." >&2
+
+    if (( switched == 1 )); then
+      rm -f -- "$link"
+
+      if [[ -n "$old_target" && -d "$old_target" ]]; then
+        ln -s "$old_target" "$link"
+      elif (( first_install == 1 )) && [[ -d "$backup" ]]; then
+        mv -- "$backup" "$link"
+      fi
+    fi
+  fi
+
+  rm -f -- "$archive"
+  exit "$rc"
+}
+
+trap rollback EXIT
+
+[[ -s "$archive" ]] || {
+  echo "Arsip frontend tidak ditemukan" >&2
+  exit 1
+}
+
+mkdir -p "$base/releases/frontend" "$base/deploy-backups/frontend"
+
+[[ ! -e "$release" ]] || {
+  echo "Release frontend sudah ada" >&2
+  exit 1
+}
+
+mkdir "$release"
+tar -xzf "$archive" -C "$release"
+
+[[ -s "$release/index.html" ]] || exit 1
+[[ -s "$release/sw.js" ]] || exit 1
+[[ -s "$release/manifest.json" ]] || exit 1
+
+chown -R www-data:www-data "$release"
+chmod -R u=rwX,go=rX "$release"
+
+if [[ -L "$link" ]]; then
+  old_target="$(readlink -f "$link")"
+
+  [[ -d "$old_target" ]] || {
+    echo "Target symlink frontend lama tidak valid" >&2
+    exit 1
+  }
+elif [[ -d "$link" ]]; then
+  first_install=1
+  mv -- "$link" "$backup"
+else
+  echo "Document root frontend tidak ditemukan" >&2
+  exit 1
+fi
+
+ln -s "$release" "$link.new-$id"
+mv -Tf "$link.new-$id" "$link"
+switched=1
+
+healthy=0
+
+for n in $(seq 1 12); do
+  if curl -fsSk --max-time 5 \
+    --resolve "$domain:443:127.0.0.1" \
+    "https://$domain/" | grep -qi '<html'; then
+
+    if curl -fsSk --max-time 5 \
+      --resolve "$domain:443:127.0.0.1" \
+      "https://$domain/sw.js" -o /dev/null &&
+       curl -fsSk --max-time 5 \
+      --resolve "$domain:443:127.0.0.1" \
+      "https://$domain/manifest.json" -o /dev/null; then
+      healthy=1
+      break
+    fi
+  fi
+
+  sleep 2
+done
+
+(( healthy == 1 )) || {
+  echo "Health check frontend gagal" >&2
+  exit 1
+}
+
+echo "Frontend release aktif: $release"
+
+trap - EXIT
+rm -f "$archive"
+REMOTE
+
+  log "Deployment frontend selesai."
+}
+
+# ------------------------------------------------------------
+# COMMAND DISPATCH
+# ------------------------------------------------------------
+
+case "$MODE" in
+  --help|-h)
+    usage
+    ;;
+
+  --check)
+    check_common
+    check_backend_local
+    check_frontend_local
+    remote_infra_check
+    remote_health_check
+    ;;
+
+  --logs)
+    require_cmd ssh
+    show_logs
+    ;;
+
+  --backend)
+    deploy_backend
+    ;;
+
+  --retry-backend)
+    deploy_backend --retry
+    ;;
+
+  --frontend)
+    deploy_frontend
+    ;;
+
+  --retry-frontend)
+    deploy_frontend --retry
+    ;;
+    
+  --all)
+    deploy_backend
+    deploy_frontend
+    ;;
+
+  *)
+    usage
+    die "Mode tidak dikenal: $MODE"
+    ;;
+esac

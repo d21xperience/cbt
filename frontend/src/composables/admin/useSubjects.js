@@ -1,7 +1,8 @@
 // src/composables/admin/useSubjects.js
 import { ref, computed, onMounted } from 'vue'
-import { useQuasar } from 'quasar'
+import { useQuasar, LocalStorage } from 'quasar'
 import { SubjectService } from '@/services/admin/SubjectService'
+import { getCache, setCache } from '@/utils/adminCache'
 import { ProgramKeahlianService } from '@/services/admin/ProgramKeahlianService'
 import { SchoolProfileService } from '@/services/admin/SchoolProfileService'
 import { getGradeOptionsForJenjang } from '@/domain/school/jenjang'
@@ -17,6 +18,8 @@ const EMPTY_FORM = {
 
 export function useSubjects() {
   const $q = useQuasar()
+  const SUBJECTS_CACHE_KEY = 'admin_subjects'
+  const CONTEXT_CACHE_KEY = 'admin_subject_context'
 
   // ── List
   const subjects = ref([])
@@ -99,8 +102,23 @@ export function useSubjects() {
   const importValidCount = computed(() => importPreview.value.filter((p) => !p._error).length)
 
   // ── Loaders
-  const loadSubjects = async () => {
-    loading.value = true
+  const loadSubjects = async (forceRefresh = false) => {
+    if (!forceRefresh) {
+      const cached = getCache(SUBJECTS_CACHE_KEY)
+      if (cached && Array.isArray(cached)) {
+        subjects.value = cached
+        loading.value = false
+        const raw = LocalStorage.getItem(`cbt_cache_${SUBJECTS_CACHE_KEY}`)
+        if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
+          return // Cache masih fresh, batalkan request API
+        }
+      } else {
+        loading.value = true
+      }
+    } else {
+      loading.value = true
+    }
+
     try {
       const res = await SubjectService.list()
       const data = res?.data?.data ?? res?.data
@@ -109,21 +127,39 @@ export function useSubjects() {
         return
       }
       subjects.value = data
+      setCache(SUBJECTS_CACHE_KEY, data)
       errorState.value = null
     } catch (err) {
       const status = err?.response?.status
       if (status === 404) errorState.value = 'endpoint_not_ready'
       else if (!err.response) errorState.value = 'network_error'
       else errorState.value = 'server_error'
-      subjects.value = []
+      if (subjects.value.length === 0) subjects.value = []
       console.warn('[useSubjects] loadSubjects failed:', status, err?.message)
     } finally {
       loading.value = false
     }
   }
 
-  const loadContext = async () => {
-    loadingContext.value = true
+  const loadContext = async (forceRefresh = false) => {
+    if (!forceRefresh) {
+      const cached = getCache(CONTEXT_CACHE_KEY)
+      if (cached && cached.programs && cached.schoolJenjang) {
+        programs.value = cached.programs
+        schoolJenjang.value = cached.schoolJenjang
+        programDurationYears.value = cached.programDurationYears || 3
+        loadingContext.value = false
+        const raw = LocalStorage.getItem(`cbt_cache_${CONTEXT_CACHE_KEY}`)
+        if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
+          return
+        }
+      } else {
+        loadingContext.value = true
+      }
+    } else {
+      loadingContext.value = true
+    }
+
     try {
       const [progRes, schoolRes] = await Promise.all([
         ProgramKeahlianService.getAssignedPrograms(),
@@ -133,6 +169,12 @@ export function useSubjects() {
       const school = schoolRes?.data?.data ?? schoolRes?.data ?? {}
       schoolJenjang.value = school.jenjang || null
       programDurationYears.value = Number(school.program_duration_years) || 3
+      
+      setCache(CONTEXT_CACHE_KEY, {
+        programs: programs.value,
+        schoolJenjang: schoolJenjang.value,
+        programDurationYears: programDurationYears.value
+      })
     } catch (err) {
       console.warn('[useSubjects] loadContext failed:', err?.message)
     } finally {
@@ -191,6 +233,7 @@ export function useSubjects() {
         const idx = subjects.value.findIndex((s) => s.id === editingId.value)
         if (idx !== -1) {
           subjects.value[idx] = { ...subjects.value[idx], ...(res?.data?.data || payload) }
+          setCache(SUBJECTS_CACHE_KEY, subjects.value)
         }
         $q.notify({ type: 'positive', message: 'Mata pelajaran diperbarui.' })
       } else {
@@ -198,8 +241,9 @@ export function useSubjects() {
         const created = res?.data?.data
         if (created && typeof created === 'object') {
           subjects.value = [created, ...subjects.value]
+          setCache(SUBJECTS_CACHE_KEY, subjects.value)
         } else {
-          await loadSubjects()
+          await loadSubjects(true)
         }
         $q.notify({ type: 'positive', message: 'Mata pelajaran ditambahkan.' })
       }
@@ -222,6 +266,7 @@ export function useSubjects() {
     try {
       await SubjectService.remove(row.id)
       subjects.value = subjects.value.filter((s) => s.id !== row.id)
+      setCache(SUBJECTS_CACHE_KEY, subjects.value)
       $q.notify({ type: 'positive', message: 'Mata pelajaran dihapus.' })
       return true
     } catch (err) {
@@ -303,7 +348,7 @@ export function useSubjects() {
       const res = await SubjectService.confirmImport(valid)
       const count = res?.data?.imported_count ?? valid.length
       $q.notify({ type: 'positive', message: `${count} mata pelajaran berhasil diimport.` })
-      await loadSubjects()
+      await loadSubjects(true) // Paksa refresh API karena ada data baru
       closeImportDialog()
       return { success: true }
     } catch (err) {

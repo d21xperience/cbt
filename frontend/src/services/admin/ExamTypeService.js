@@ -17,21 +17,26 @@ export const ExamTypeService = {
   remove(id) {
     return api.delete(`/admin/exam-types/${id}`)
   },
-  downloadTemplate(format = 'csv') {
-    return api.get('/admin/exam-types/template', {
-      responseType: 'blob',
-      params: { format },
-    })
+  activate(id, payload) {
+    return api.post(`/admin/exam-types/${id}/activate`, payload)
   },
-  parseImport(file) {
-    const formData = new FormData()
-    formData.append('file', file)
-    return api.post('/admin/exam-types/import', formData, {
-      params: { preview: 'true' },
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
-  },
-  confirmImport(rows) {
-    return api.post('/admin/exam-types/import', { rows })
-  },
+
+  // downloadTemplate(format = 'csv') {
+  //   return api.get('/admin/exam-types/template', {
+  //     responseType: 'blob',
+  //     params: { format },
+  //   })
+  // },
+
+  // parseImport(file) {
+  //   const formData = new FormData()
+  //   formData.append('file', file)
+  //   return api.post('/admin/exam-types/import', formData, {
+  //     params: { preview: 'true' },
+  //     headers: { 'Content-Type': 'multipart/form-data' },
+  //   })
+  // },
+  // confirmImport(rows) {
+  //   return api.post('/admin/exam-types/import', { rows })
+  // },
 }

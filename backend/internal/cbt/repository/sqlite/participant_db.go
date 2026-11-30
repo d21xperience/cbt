@@ -76,7 +76,7 @@ func (r *ParticipantDB) GetExamMode(ctx context.Context) (string, error) {
 
 // ToggleExamModeAndReset menjalankan transaksi reset data jika mode ujian dinyalakan
 // PATCH: Tambahkan parameter periodID
-func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string, periodID string, encryptedCreds []EncryptedCredential) error {
+func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string, periodID string, encryptedCreds []EncryptedCredential, reset bool) error {
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -98,8 +98,7 @@ func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string,
 		return tx.Commit()
 	}
 
-	// --- LOGIKA BARU: GENERATE EXAM SCHEDULES ---
-	// Cari jenis_ujian_id berdasarkan kode mode (misal: "UTS")
+	// --- LOGIKA GENERATE EXAM SCHEDULES ---
 	var jenisUjianID string
 	err = tx.QueryRowContext(ctx, `SELECT id FROM exam_types WHERE kode = ? LIMIT 1`, mode).Scan(&jenisUjianID)
 	if err != nil {
@@ -135,7 +134,7 @@ func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string,
 		return fmt.Errorf("gagal iterasi subjects: %w", err)
 	}
 
-	// Insert jadwal baru ke exam_schedules (Default: tanggal '', jam '', durasi 90 menit, status DRAFT)
+	// Insert jadwal baru ke exam_schedules
 	for _, s := range subjects {
 		esID := uuid.NewString()
 		_, err = tx.ExecContext(ctx, `
@@ -148,34 +147,33 @@ func (r *ParticipantDB) ToggleExamModeAndReset(ctx context.Context, mode string,
 			return fmt.Errorf("gagal insert exam_schedule untuk subject %s: %w", s.ID, err)
 		}
 	}
-	// --- END LOGIKA BARU ---
+	// --- END LOGIKA GENERATE EXAM SCHEDULES ---
 
-	// 2. Hapus semua sesi ujian yang ada (Reset)
-	_, err = tx.ExecContext(ctx, `DELETE FROM participant_sessions`)
-	if err != nil {
-		return fmt.Errorf("gagal reset participant_sessions: %w", err)
-	}
-
-	// 3. Hapus semua kredensial lama (Reset Password)
-	_, err = tx.ExecContext(ctx, `DELETE FROM participant_credentials`)
-	if err != nil {
-		return fmt.Errorf("gagal reset participant_credentials: %w", err)
-	}
-
-	// 4. Insert kredensial baru yang sudah digenerate (passing dari Usecase)
-	//    — sertakan tenant_id (UUID) & qr_token agar tidak bergantung lazy-gen.
-	for _, cred := range encryptedCreds {
-		tenantID := cred.TenantID
-		if tenantID == "" {
-			tenantID = "default" // fallback defensif
-		}
-		_, err = tx.ExecContext(ctx, `
-				INSERT INTO participant_credentials
-					(nisn, username, password_enc, password_iv, is_active, tenant_id, qr_token)
-				VALUES (?, ?, ?, ?, 1, ?, ?)
-			`, cred.NISN, cred.Username, cred.EncryptedPass, cred.IV, tenantID, cred.QrToken)
+	// 2. Jika reset true, perbarui password spesifik & reset sesi
+	if reset {
+		// Hapus sesi ujian yang ada (Reset)
+		_, err = tx.ExecContext(ctx, `DELETE FROM participant_sessions`)
 		if err != nil {
-			return fmt.Errorf("gagal insert credential baru untuk %s: %w", cred.NISN, err)
+			return fmt.Errorf("gagal reset participant_sessions: %w", err)
+		}
+
+		// Update password berdasarkan mode
+		for _, cred := range encryptedCreds {
+			var query string
+			switch mode {
+			case "UTS":
+				query = `UPDATE participant_credentials SET password_uts_enc=?, password_uts_iv=?, qr_token=? WHERE nisn=?`
+			case "UH":
+				query = `UPDATE participant_credentials SET password_uh_enc=?, password_uh_iv=?, qr_token=? WHERE nisn=?`
+			case "SIM":
+				query = `UPDATE participant_credentials SET password_sim_enc=?, password_sim_iv=?, qr_token=? WHERE nisn=?`
+			default: // UAS
+				query = `UPDATE participant_credentials SET password_enc=?, password_iv=?, qr_token=? WHERE nisn=?`
+			}
+			_, err = tx.ExecContext(ctx, query, cred.EncryptedPass, cred.IV, cred.QrToken, cred.NISN)
+			if err != nil {
+				return fmt.Errorf("gagal update password untuk %s: %w", cred.NISN, err)
+			}
 		}
 	}
 
@@ -218,32 +216,53 @@ type examCardRow struct {
 	IsRevoked         int
 	IsBlocked         int
 	Reason            string
+
+	PasswordUTSEnc []byte
+	PasswordUTSIV  []byte
+	PasswordUHEnc  []byte
+	PasswordUHIV   []byte
+	PasswordSIMEnc []byte
+	PasswordSIMIV  []byte
 }
 
 // GetExamCards mengambil data siswa + kredensial + status payment gate untuk cetak kartu
 // func (r *ParticipantDB) GetExamCards(ctx context.Context, periodID, search, classID string) ([]examCardRow, error) {
 // 	query := `
 // 		SELECT
-// 			s.id, s.nis, COALESCE(s.nisn, '') as nisn, s.nama,
-// 			COALESCE(c.id, '') as class_id, COALESCE(c.nama, '') as class_nama,
-// 			COALESCE(NULLIF(s.nis, ''), NULLIF(s.nisn, ''), pc.username) as username,
-// 			pc.password_enc, pc.password_iv,
-// 		    COALESCE(pc.qr_token, '') as qr_token,
-// 		    COALESCE(pc.device_fingerprint, '') as device_fingerprint,
-// 		    COALESCE(pc.is_revoked, 0) as is_revoked,
-// 		    COALESCE(pg.is_blocked, 0) as is_blocked, COALESCE(pg.reason, '') as reason
+// 			s.id,
+// 			s.nis,
+// 			COALESCE(s.nisn, '') AS nisn,
+// 			s.nama,
+// 			COALESCE(c.id, '') AS class_id,
+// 			COALESCE(c.nama, '') AS class_nama,
+// 			COALESCE(NULLIF(s.nis, ''), NULLIF(s.nisn, ''), pc.username) AS username,
+// 			COALESCE(pc.password_enc, '') AS password_enc,
+// 			COALESCE(pc.password_iv, '') AS password_iv,
+// 			COALESCE(pc.password_uts_enc, '') AS password_uts_enc,
+// 			COALESCE(pc.password_uts_iv, '') AS password_uts_iv,
+// 			COALESCE(pc.password_uh_enc, '') AS password_uh_enc,
+// 			COALESCE(pc.password_uh_iv, '') AS password_uh_iv,
+// 			COALESCE(pc.password_sim_enc, '') AS password_sim_enc,
+// 			COALESCE(pc.password_sim_iv, '') AS password_sim_iv,
+// 			COALESCE(pc.qr_token, '') AS qr_token,
+// 			COALESCE(pc.device_fingerprint, '') AS device_fingerprint,
+// 			COALESCE(pc.is_revoked, 0) AS is_revoked,
+// 			COALESCE(pg.is_blocked, 0) AS is_blocked,
+// 			COALESCE(pg.reason, '') AS reason
 // 		FROM siswa s
-// 		LEFT JOIN class_members cm ON cm.siswa_id = s.id
+// 		INNER JOIN class_members cm ON cm.siswa_id = s.id AND cm.academic_period_id = ?
 // 		LEFT JOIN classes c ON c.id = cm.class_id
-// 		LEFT JOIN participant_credentials pc ON pc.nisn = COALESCE(s.nisn, '') AND pc.is_active = 1
-// 		LEFT JOIN payment_gates pg ON pg.nisn = COALESCE(s.nisn, '')
-// 		WHERE cm.academic_period_id = ?
+// 		LEFT JOIN participant_credentials pc ON pc.nisn = NULLIF(s.nisn, '') AND pc.is_active = 1
+// 		LEFT JOIN payment_gates pg ON pg.nisn = NULLIF(s.nisn, '')
+// 		WHERE 1=1
 // 	`
 // 	args := []any{periodID}
-// 	// if classID != "" {
-// 	// 	query += ` AND (cm.class_id = ? OR s.kelas_id = ?)`
-// 	// 	args = append(args, classID, classID)
-// 	// }
+
+// 	if classID != "" {
+// 		query += ` AND cm.class_id = ?`
+// 		args = append(args, classID)
+// 	}
+
 // 	if search != "" {
 // 		query += ` AND (s.nama LIKE ? OR s.nis LIKE ? OR s.nisn LIKE ?)`
 // 		like := "%" + search + "%"
@@ -257,46 +276,61 @@ type examCardRow struct {
 // 	}
 // 	defer rows.Close()
 
-//		var list []examCardRow
-//		for rows.Next() {
-//			var row examCardRow
-//			if err := rows.Scan(
-//				&row.StudentID, &row.StudentNIS, &row.NISN, &row.StudentName,
-//				&row.ClassID, &row.ClassNama, &row.Username,
-//				&row.PasswordEnc, &row.PasswordIV,
-//				&row.QrToken, &row.DeviceFingerprint, &row.IsRevoked,
-//				&row.IsBlocked, &row.Reason,
-//			); err != nil {
-//				return nil, err
-//			}
-//			list = append(list, row)
-//		}
-//		return list, rows.Err()
+// 	list := make([]examCardRow, 0)
+// 	for rows.Next() {
+// 		var row examCardRow
+// 		if err := rows.Scan(
+// 			&row.StudentID, &row.StudentNIS, &row.NISN, &row.StudentName,
+// 			&row.ClassID, &row.ClassNama, &row.Username,
+// 			&row.PasswordEnc, &row.PasswordIV,
+// 			&row.PasswordUTSEnc, &row.PasswordUTSIV,
+// 			&row.PasswordUHEnc, &row.PasswordUHIV,
+// 			&row.PasswordSIMEnc, &row.PasswordSIMIV,
+// 			&row.QrToken, &row.DeviceFingerprint, &row.IsRevoked,
+// 			&row.IsBlocked, &row.Reason,
+// 		); err != nil {
+// 			return nil, fmt.Errorf("gagal scan row exam card: %w", err)
+// 		}
+// 		list = append(list, row)
+// 	}
+
+// 	if err := rows.Err(); err != nil {
+// 		return nil, fmt.Errorf("error iterasi rows exam cards: %w", err)
+// 	}
+
+//		return list, nil
 //	}
 func (r *ParticipantDB) GetExamCards(ctx context.Context, periodID, search, classID string) ([]examCardRow, error) {
 	query := `
-		SELECT 
-			s.id, 
-			s.nis, 
-			COALESCE(s.nisn, '') AS nisn, 
-			s.nama, 
-			COALESCE(c.id, '') AS class_id, 
+		SELECT
+			s.id,
+			s.nis,
+			COALESCE(s.nisn, '') AS nisn,
+			s.nama,
+			COALESCE(c.id, '') AS class_id,
 			COALESCE(c.nama, '') AS class_nama,
 			COALESCE(NULLIF(s.nis, ''), NULLIF(s.nisn, ''), pc.username) AS username,
-			COALESCE(pc.password_enc, '') AS password_enc, 
+			COALESCE(pc.password_enc, '') AS password_enc,
 			COALESCE(pc.password_iv, '') AS password_iv,
+			COALESCE(pc.password_uts_enc, '') AS password_uts_enc,
+			COALESCE(pc.password_uts_iv, '') AS password_uts_iv,
+			COALESCE(pc.password_uh_enc, '') AS password_uh_enc,
+			COALESCE(pc.password_uh_iv, '') AS password_uh_iv,
+			COALESCE(pc.password_sim_enc, '') AS password_sim_enc,
+			COALESCE(pc.password_sim_iv, '') AS password_sim_iv,
 			COALESCE(pc.qr_token, '') AS qr_token,
 			COALESCE(pc.device_fingerprint, '') AS device_fingerprint,
 			COALESCE(pc.is_revoked, 0) AS is_revoked,
-			COALESCE(pg.is_blocked, 0) AS is_blocked, 
+			COALESCE(pg.is_blocked, 0) AS is_blocked,
 			COALESCE(pg.reason, '') AS reason
 		FROM siswa s
 		INNER JOIN class_members cm ON cm.siswa_id = s.id AND cm.academic_period_id = ?
 		LEFT JOIN classes c ON c.id = cm.class_id
-		LEFT JOIN participant_credentials pc ON pc.nisn = NULLIF(s.nisn, '') AND pc.is_active = 1
+		LEFT JOIN participant_credentials pc ON pc.nis = NULLIF(s.nis, '') AND pc.is_active = 1
 		LEFT JOIN payment_gates pg ON pg.nisn = NULLIF(s.nisn, '')
 		WHERE 1=1
 	`
+
 	args := []any{periodID}
 
 	if classID != "" {
@@ -309,6 +343,7 @@ func (r *ParticipantDB) GetExamCards(ctx context.Context, periodID, search, clas
 		like := "%" + search + "%"
 		args = append(args, like, like, like)
 	}
+
 	query += ` ORDER BY class_nama ASC, s.nama ASC`
 
 	rows, err := r.DB.QueryContext(ctx, query, args...)
@@ -321,11 +356,26 @@ func (r *ParticipantDB) GetExamCards(ctx context.Context, periodID, search, clas
 	for rows.Next() {
 		var row examCardRow
 		if err := rows.Scan(
-			&row.StudentID, &row.StudentNIS, &row.NISN, &row.StudentName,
-			&row.ClassID, &row.ClassNama, &row.Username,
-			&row.PasswordEnc, &row.PasswordIV,
-			&row.QrToken, &row.DeviceFingerprint, &row.IsRevoked,
-			&row.IsBlocked, &row.Reason,
+			&row.StudentID,
+			&row.StudentNIS,
+			&row.NISN,
+			&row.StudentName,
+			&row.ClassID,
+			&row.ClassNama,
+			&row.Username,
+			&row.PasswordEnc,
+			&row.PasswordIV,
+			&row.PasswordUTSEnc,
+			&row.PasswordUTSIV,
+			&row.PasswordUHEnc,
+			&row.PasswordUHIV,
+			&row.PasswordSIMEnc,
+			&row.PasswordSIMIV,
+			&row.QrToken,
+			&row.DeviceFingerprint,
+			&row.IsRevoked,
+			&row.IsBlocked,
+			&row.Reason,
 		); err != nil {
 			return nil, fmt.Errorf("gagal scan row exam card: %w", err)
 		}

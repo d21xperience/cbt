@@ -25,7 +25,12 @@ func NewCredentialsDB(db *sql.DB) *CredentialsDB {
 
 func (r *CredentialsDB) FindByUsername(ctx context.Context, username string) (*domain.ParticipantCredential, error) {
 	const q = `
-		SELECT nisn, username, password_enc, password_iv, is_active, valid_until, generated_at, generated_by
+		SELECT nis, username, 
+		       password_enc, password_iv, 
+		       password_uts_enc, password_uts_iv, 
+		       password_uh_enc, password_uh_iv, 
+		       password_sim_enc, password_sim_iv, 
+		       is_active, valid_until, generated_at, generated_by
 		FROM participant_credentials
 		WHERE username = ? LIMIT 1`
 	row := r.DB.QueryRowContext(ctx, q, username)
@@ -36,7 +41,13 @@ func (r *CredentialsDB) FindByUsername(ctx context.Context, username string) (*d
 	var generatedBy sql.NullString
 	var generatedAt string
 
-	err := row.Scan(&c.NISN, &c.Username, &c.PasswordEnc, &c.PasswordIV,
+	err := row.Scan(
+		&c.NIS,
+		&c.Username,
+		&c.PasswordEnc, &c.PasswordIV,
+		&c.PasswordUTSEnc, &c.PasswordUTSIV,
+		&c.PasswordUHEnc, &c.PasswordUHIV,
+		&c.PasswordSIMEnc, &c.PasswordSIMIV,
 		&isActive, &validUntil, &generatedAt, &generatedBy)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -60,18 +71,44 @@ func (r *CredentialsDB) FindByUsername(ctx context.Context, username string) (*d
 }
 
 func (r *CredentialsDB) Upsert(ctx context.Context, c *domain.ParticipantCredential) error {
+	// 🛑 FIX: Tambahkan tenant_id ke dalam INSERT
 	const q = `
-		INSERT INTO participant_credentials
-		(nisn, username, password_enc, password_iv, is_active, valid_until, generated_by, generated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(nisn) DO UPDATE SET
-		  username = excluded.username,
-		  password_enc = excluded.password_enc,
-		  password_iv = excluded.password_iv,
-		  is_active = excluded.is_active,
-		  valid_until = excluded.valid_until,
-		  generated_by = excluded.generated_by,
-		  generated_at = CURRENT_TIMESTAMP`
+		INSERT INTO participant_credentials (
+			tenant_id,
+			nis,
+			username,
+			password_enc,
+			password_iv,
+			password_uts_enc,
+			password_uts_iv,
+			password_uh_enc,
+			password_uh_iv,
+			password_sim_enc,
+			password_sim_iv,
+			is_active,
+			valid_until,
+			generated_by,
+			generated_at
+		)
+		VALUES (
+			COALESCE((SELECT value FROM tenant_settings WHERE key = 'tenant_id'), 'default-tenant'),
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP
+		)
+		ON CONFLICT(nis) DO UPDATE SET
+			tenant_id        = excluded.tenant_id,
+			username         = excluded.username,
+			password_enc     = COALESCE(excluded.password_enc, participant_credentials.password_enc),
+			password_iv      = COALESCE(excluded.password_iv, participant_credentials.password_iv),
+			password_uts_enc = COALESCE(excluded.password_uts_enc, participant_credentials.password_uts_enc),
+			password_uts_iv  = COALESCE(excluded.password_uts_iv, participant_credentials.password_uts_iv),
+			password_uh_enc  = COALESCE(excluded.password_uh_enc, participant_credentials.password_uh_enc),
+			password_uh_iv   = COALESCE(excluded.password_uh_iv, participant_credentials.password_uh_iv),
+			password_sim_enc = COALESCE(excluded.password_sim_enc, participant_credentials.password_sim_enc),
+			password_sim_iv  = COALESCE(excluded.password_sim_iv, participant_credentials.password_sim_iv),
+			is_active        = excluded.is_active,
+			valid_until      = COALESCE(excluded.valid_until, participant_credentials.valid_until),
+			generated_by     = excluded.generated_by,
+			generated_at     = CURRENT_TIMESTAMP`
 
 	var validUntil any
 	if c.ValidUntil != nil {
@@ -79,8 +116,19 @@ func (r *CredentialsDB) Upsert(ctx context.Context, c *domain.ParticipantCredent
 	}
 
 	_, err := r.DB.ExecContext(ctx, q,
-		c.NISN, c.Username, c.PasswordEnc, c.PasswordIV,
-		boolToInt(c.IsActive), validUntil, c.GeneratedBy,
+		c.NIS,
+		c.Username,
+		c.PasswordEnc,
+		c.PasswordIV,
+		c.PasswordUTSEnc,
+		c.PasswordUTSIV,
+		c.PasswordUHEnc,
+		c.PasswordUHIV,
+		c.PasswordSIMEnc,
+		c.PasswordSIMIV,
+		boolToInt(c.IsActive),
+		validUntil,
+		c.GeneratedBy,
 	)
 	return err
 }
@@ -88,12 +136,16 @@ func (r *CredentialsDB) Upsert(ctx context.Context, c *domain.ParticipantCredent
 // ListByExamID — ambil semua credential untuk peserta di exam tertentu
 func (r *CredentialsDB) ListByExamID(ctx context.Context, examID string) ([]domain.ParticipantCredential, error) {
 	const q = `
-		SELECT pc.nisn, pc.username, pc.password_enc, pc.password_iv,
+		SELECT pc.nis, pc.username, 
+		       pc.password_enc, pc.password_iv,
+		       pc.password_uts_enc, pc.password_uts_iv,
+		       pc.password_uh_enc, pc.password_uh_iv,
+		       pc.password_sim_enc, pc.password_sim_iv,
 		       pc.is_active, pc.valid_until, pc.generated_at, pc.generated_by
 		FROM participant_credentials pc
-		JOIN eligible_participants ep ON ep.nisn = pc.nisn
+		JOIN eligible_participants ep ON ep.nis = pc.nis
 		WHERE ep.pembelajaran_id = ?
-		GROUP BY pc.nisn`
+		GROUP BY pc.nis`
 
 	rows, err := r.DB.QueryContext(ctx, q, examID)
 	if err != nil {
@@ -107,7 +159,13 @@ func (r *CredentialsDB) ListByExamID(ctx context.Context, examID string) ([]doma
 		var isActive int
 		var validUntil, generatedBy, generatedAt sql.NullString
 
-		if err := rows.Scan(&c.NISN, &c.Username, &c.PasswordEnc, &c.PasswordIV,
+		if err := rows.Scan(
+			&c.NIS,
+			&c.Username,
+			&c.PasswordEnc, &c.PasswordIV,
+			&c.PasswordUTSEnc, &c.PasswordUTSIV,
+			&c.PasswordUHEnc, &c.PasswordUHIV,
+			&c.PasswordSIMEnc, &c.PasswordSIMIV,
 			&isActive, &validUntil, &generatedAt, &generatedBy); err != nil {
 			return nil, err
 		}
@@ -129,32 +187,32 @@ func (r *CredentialsDB) ListByExamID(ctx context.Context, examID string) ([]doma
 	return out, rows.Err()
 }
 
-// ExistsNISN — cek apakah credential sudah ada
-func (r *CredentialsDB) ExistsNISN(ctx context.Context, nisn string) (bool, error) {
+// ExistsNIS — cek apakah credential sudah ada
+func (r *CredentialsDB) ExistsNIS(ctx context.Context, nis string) (bool, error) {
 	var n int
 	err := r.DB.QueryRowContext(ctx,
-		`SELECT COUNT(1) FROM participant_credentials WHERE nisn = ?`, nisn).Scan(&n)
+		`SELECT COUNT(1) FROM participant_credentials WHERE nis = ?`, nis).Scan(&n)
 	return n > 0, err
 }
 
-// DeleteByNISN — hapus credential
-func (r *CredentialsDB) DeleteByNISN(ctx context.Context, nisn string) error {
+// DeleteByNIS — hapus credential
+func (r *CredentialsDB) DeleteByNIS(ctx context.Context, nis string) error {
 	_, err := r.DB.ExecContext(ctx,
-		`DELETE FROM participant_credentials WHERE nisn = ?`, nisn)
+		`DELETE FROM participant_credentials WHERE nis = ?`, nis)
 	return err
 }
 
-// GetEligibleExamsByNISN — return participant_id (UUID) + exam_ids + nama
-func (r *CredentialsDB) GetEligibleExamsByNISN(ctx context.Context, nisn string) (
+// GetEligibleExamsByNIS — return participant_id (UUID) + exam_ids + nama
+func (r *CredentialsDB) GetEligibleExamsByNIS(ctx context.Context, nis string) (
 	participantID string, exams []string, name string, rombel string, err error,
 ) {
 	const q = `
 		SELECT participant_id, pembelajaran_id, name, COALESCE(rombel_name, '')
 		FROM eligible_participants
-		WHERE nisn = ?
+		WHERE nis = ?
 		ORDER BY pembelajaran_id ASC`
 
-	rows, err := r.DB.QueryContext(ctx, q, nisn)
+	rows, err := r.DB.QueryContext(ctx, q, nis)
 	if err != nil {
 		return "", nil, "", "", err
 	}
@@ -183,8 +241,9 @@ func boolToInt(b bool) int {
 	}
 	return 0
 }
-func (r *CredentialsDB) ListNISNByExam(ctx context.Context, examID string) ([]string, error) {
-	const q = `SELECT DISTINCT nisn FROM eligible_participants WHERE pembelajaran_id = ? AND nisn != ''`
+
+func (r *CredentialsDB) ListNISByExam(ctx context.Context, examID string) ([]string, error) {
+	const q = `SELECT DISTINCT nis FROM eligible_participants WHERE pembelajaran_id = ? AND nis != ''`
 	rows, err := r.DB.QueryContext(ctx, q, examID)
 	if err != nil {
 		return nil, err

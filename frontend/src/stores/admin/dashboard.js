@@ -2,6 +2,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api } from '@/boot/axios'
+import { useAcademicStore } from '@/stores/academic'
 
 // ── Mapper: normalisasi response backend → frontend model
 const mapDashboardStats = (d = {}) => ({
@@ -24,7 +25,10 @@ export const useAdminDashboardStore = defineStore('adminDashboard', () => {
   // ── NEVER THROWS — selalu resolve (return void)
   const fetchDashboardStats = async () => {
     try {
-      const res = await api.get('/admin/dashboard/stats')
+      const academicStore = useAcademicStore()
+      const res = await api.get('/admin/dashboard/stats', {
+        params: { academic_period_id: academicStore.active_period_id },
+      })
       stats.value = mapDashboardStats(res.data)
     } catch (error) {
       console.warn('[AdminDashboard] fetch stats failed:', error?.message)
@@ -128,15 +132,6 @@ export const useAdminDashboardStore = defineStore('adminDashboard', () => {
     }
   }
 
-  /**
-   * Trigger archive dengan password verification.
-   * VER-015: backend WAJIB verify password (bcrypt compare).
-   * @param {object} payload
-   * @param {string} payload.school_id
-   * @param {string} payload.semester_id
-   * @param {boolean} payload.is_end_of_academic_year
-   * @param {string} payload.password   ← BARU (dikirim ke backend)
-   */
   const performArchive = async (payload) => {
     isArchiving.value = true
     try {

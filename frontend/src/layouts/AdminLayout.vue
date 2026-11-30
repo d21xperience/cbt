@@ -514,6 +514,13 @@ const ALL_REFERENSI_NAV = [
 // ── MANAJEMEN ujian (persiapan pelaksanaan ujian)
 const ALL_MANAGEMENT_NAV = [
   {
+    name: 'buatJadwal',
+    label: 'Jadwal ujian',
+    icon: 'schedule',
+    to: { name: 'admin-exam-management' },
+    roles: ['ADMIN', 'SUPER_ADMIN'],
+  },
+  {
     name: 'participants',
     label: 'Data Peserta',
     icon: 'group',
@@ -527,13 +534,7 @@ const ALL_MANAGEMENT_NAV = [
     to: { name: 'admin-questions' },
     roles: ['ADMIN', 'SUPER_ADMIN', 'PROCTOR', 'TEACHER'],
   },
-  {
-    name: 'buatJadwal',
-    label: 'Jadwal ujian',
-    icon: 'schedule',
-    to: { name: 'admin-exam-management' },
-    roles: ['ADMIN', 'SUPER_ADMIN'],
-  },
+
   {
     name: 'paymentGates',
     label: 'Payment Gate',

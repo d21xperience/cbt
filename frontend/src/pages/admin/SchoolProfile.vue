@@ -48,12 +48,11 @@
       <q-card-section>
         <q-inner-loading :showing="loading" />
         <q-form @submit.prevent="saveProfile">
-          <!-- ═══ Section 0: Logo Sekolah (F0.6c-1) ═══ -->
+          <!-- ═══ Section 0: Logo Sekolah ═══ -->
           <div class="text-subtitle2 text-weight-bold text-primary row items-center">
             <q-icon name="image" size="xs" class="q-mr-xs" />
             Logo Sekolah
           </div>
-
           <div class="row items-center q-col-gutter-md q-pt-xs q-mb-md">
             <div class="col-auto">
               <q-avatar v-if="form.logo_url" size="96px" square class="bg-grey-2 rounded-borders">
@@ -81,11 +80,11 @@
               </div>
             </div>
           </div>
-
           <input ref="logoFileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden
             @change="onLogoSelected" />
 
           <q-separator class="q-my-md" />
+
           <!-- ═══ Section 1: Identitas ═══ -->
           <div class="text-subtitle2 text-weight-bold text-primary row items-center">
             <q-icon name="badge" size="xs" class="q-mr-xs" />
@@ -95,7 +94,6 @@
               Dikelola Superadmin
             </q-badge>
           </div>
-
           <div class="row q-col-gutter-md q-pt-xs">
             <div class="col-12 col-md-4">
               <q-select v-model="form.jenjang" :options="jenjangOptions" label="Jenjang" outlined dense emit-value
@@ -106,10 +104,8 @@
                 hint="Nama sekolah dikelola oleh Superadmin" />
             </div>
           </div>
-
           <div class="row q-col-gutter-md q-mt-xs">
             <div class="col-12 col-md-4">
-              <!-- <q-input v-model="form.npsn" label="NPSN" outlined dense :readonly="!isEditing" mask="########" /> -->
               <q-input v-model="form.npsn" label="NPSN" outlined dense mask="########" disable
                 hint="NPSN dikelola oleh Superadmin" />
             </div>
@@ -121,17 +117,24 @@
                 :readonly="!isEditing" hint="Prefix invoice / kartu ujian" />
             </div>
           </div>
-
           <div class="row q-col-gutter-md q-mt-sm">
             <div class="col-12 col-md-4">
               <q-input v-model.number="form.program_duration_years" type="number" label="Durasi Program (tahun)"
                 outlined dense :min="1" :max="6" disable hint="Durasi program dikelola oleh Superadmin" />
             </div>
-            <q-select v-model="form.jurusan" :options="availableJurusanOptions"
-              label="Pilih Jurusan (Bisa pilih lebih dari 1)" outlined dense emit-value map-options use-chips multiple
-              option-label="label" option-value="value" :disable="!isEditing || loading"
-              hint="Pilih jurusan yang tersedia di sekolah" />
 
+            <!-- ✅ DAFTAR JURUSAN & TOMBOL TAMBAH -->
+            <div class="col-12 col-md-8" v-if="form.jenjang === 'SMK' || form.jenjang === 'MAK'">
+              <div class="text-caption text-grey-7 q-mb-xs">Jurusan Sekolah</div>
+              <div class="row items-center q-gutter-sm">
+                <q-chip v-for="j in selectedJurusanDetails" :key="j.id" color="primary" text-color="white" removable
+                  @remove="removeJurusan(j.id)" :disable="!isEditing">
+                  {{ j.kode }} - {{ j.nama }}
+                </q-chip>
+                <q-btn icon="add" label="Tambah Jurusan" color="primary" outline dense no-caps :disable="!isEditing"
+                  @click="openJurusanDialog" />
+              </div>
+            </div>
           </div>
 
           <q-separator class="q-my-md" />
@@ -141,9 +144,7 @@
             <q-icon name="location_on" size="xs" class="q-mr-xs" />
             Alamat
           </div>
-
           <q-input v-model="form.alamat_jalan" label="Jalan" outlined dense :readonly="!isEditing" />
-
           <div class="row q-col-gutter-md">
             <div class="col-12 col-md-4">
               <q-input v-model="form.alamat_desa" label="Desa / Kelurahan" outlined dense :readonly="!isEditing" />
@@ -155,7 +156,6 @@
               <q-input v-model="form.alamat_kabupaten" label="Kabupaten / Kota" outlined dense :readonly="!isEditing" />
             </div>
           </div>
-
           <div class="row q-col-gutter-md">
             <div class="col-12 col-md-6">
               <q-input v-model="form.alamat_provinsi" label="Provinsi" outlined dense :readonly="!isEditing" />
@@ -173,7 +173,6 @@
             <q-icon name="contact_phone" size="xs" class="q-mr-xs" />
             Kontak
           </div>
-
           <div class="row q-col-gutter-md">
             <div class="col-12 col-md-4">
               <q-input v-model="form.telp" label="Telp / Fax" outlined dense :readonly="!isEditing" />
@@ -193,7 +192,6 @@
             <q-icon name="person" size="xs" class="q-mr-xs" />
             Kepala Sekolah
           </div>
-
           <div class="row q-col-gutter-md">
             <div class="col-12 col-md-8">
               <q-input v-model="form.kepala_sekolah_nama" label="Nama Kepala Sekolah" outlined dense
@@ -206,12 +204,17 @@
         </q-form>
       </q-card-section>
     </q-card>
+
+    <!-- Dialog Jurusan -->
+    <JurusanDialog v-model="jurusanDialogOpen" :options="availableJurusanOptions" :initial-ids="form.jurusan"
+      :loading="loading" :saving="saving" @save="onJurusanSaved" />
   </q-page>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 import { useSchoolProfile } from '@/composables/admin/useSchoolProfile'
+import JurusanDialog from '@/components/admin/JurusanDialog.vue'
 
 const {
   form,
@@ -238,7 +241,7 @@ const onPickLogo = () => {
 
 const onLogoSelected = async (e) => {
   const file = e.target.files?.[0]
-  e.target.value = '' // reset — supaya bisa pilih file yang sama 2x
+  e.target.value = ''
   if (!file) return
   await setLogoFromFile(file)
 }
@@ -246,6 +249,7 @@ const onLogoSelected = async (e) => {
 const onClearLogo = () => {
   clearLogo()
 }
+
 const jenjangOptions = [
   { label: 'SMP', value: 'SMP' },
   { label: 'MTs', value: 'MTs' },
@@ -254,6 +258,32 @@ const jenjangOptions = [
   { label: 'SMK', value: 'SMK' },
   { label: 'MAK', value: 'MAK' },
 ]
+
+// ── Logika Jurusan
+const jurusanDialogOpen = ref(false)
+
+const openJurusanDialog = () => {
+  jurusanDialogOpen.value = true
+}
+
+// Mengubah array ID (form.jurusan) menjadi array objek lengkap untuk ditampilkan
+const selectedJurusanDetails = computed(() => {
+  return (form.value.jurusan || []).map((id) => {
+    const opt = availableJurusanOptions.value.find((o) => o.value === id.program_keahlian_id)
+    return opt || { id, kode: id, nama: '' }
+  })
+})
+
+const onJurusanSaved = (details) => {
+  // Simpan data lengkap ke state lokal (untuk sementara)
+  form.value.jurusan_lengkap = details
+  form.value.jurusan = details.map((d) => d.id)
+}
+
+const removeJurusan = (id) => {
+  form.value.jurusan = (form.value.jurusan || []).filter((j) => j !== id)
+  form.value.jurusan_lengkap = (form.value.jurusan_lengkap || []).filter((j) => j.id !== id)
+}
 
 onMounted(loadProfile)
 </script>

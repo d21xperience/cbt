@@ -19,8 +19,8 @@ func NewExamScheduleUseCase(repo *cbtRepo.ExamScheduleDB) *ExamScheduleUseCase {
 }
 
 // List mengambil daftar jadwal ujian.
-func (uc *ExamScheduleUseCase) List(ctx context.Context, periodID string) ([]domain.ExamSchedule, error) {
-	return uc.repo.ListByPeriodID(ctx, periodID)
+func (uc *ExamScheduleUseCase) List(ctx context.Context, periodID string, examMode string) ([]domain.ExamSchedule, error) {
+	return uc.repo.ListByPeriodID(ctx, periodID, examMode)
 }
 
 // GetByID mengambil detail jadwal.

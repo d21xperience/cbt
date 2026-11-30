@@ -1,6 +1,6 @@
 <template>
   <q-page padding>
-    <div class="text-h5 q-mb-md">
+    <div class="text-h5 text-weight-bold">
       <q-icon name="payments" class="q-mr-sm" color="primary" />
       Payment Gate — Blokir Peserta
     </div>
@@ -12,23 +12,11 @@
             <q-input v-model="form.nisn" label="NISN" outlined dense />
           </div>
           <div class="col-12 col-md-5">
-            <q-input
-              v-model="form.reason"
-              label="Alasan blokir"
-              outlined
-              dense
-              placeholder="Tunggakan SPP 2 bulan"
-            />
+            <q-input v-model="form.reason" label="Alasan blokir" outlined dense placeholder="Tunggakan SPP 2 bulan" />
           </div>
           <div class="col-12 col-md-3">
-            <q-btn
-              color="negative"
-              icon="lock"
-              label="Blokir"
-              class="full-width"
-              :loading="submitting"
-              @click="block"
-            />
+            <q-btn color="negative" icon="lock" label="Blokir" class="full-width" :loading="submitting"
+              @click="block" />
           </div>
         </div>
       </q-card-section>
@@ -40,14 +28,7 @@
         <q-table :rows="list" :columns="columns" row-key="nisn" flat dense :loading="loading">
           <template v-slot:body-cell-actions="props">
             <q-td :props="props">
-              <q-btn
-                flat
-                color="positive"
-                icon="lock_open"
-                label="Unblock"
-                size="sm"
-                @click="unblock(props.row)"
-              />
+              <q-btn flat color="positive" icon="lock_open" label="Unblock" size="sm" @click="unblock(props.row)" />
             </q-td>
           </template>
         </q-table>

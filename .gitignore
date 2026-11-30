@@ -32,3 +32,4 @@ backend/data/
 *.bak*
 *.sh
 backend/bin/
+tmp/
