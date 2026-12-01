@@ -23,13 +23,23 @@
       </div>
     </div>
 
-    <!-- ✅ FITUR BARU: Filter Tingkat & Kelas -->
+    <!-- ✅ FITUR BARU: Filter Mata Pelajaran, Tingkat & Kelas -->
     <q-card flat bordered class="bg-white q-mb-md">
       <q-card-section class="row q-col-gutter-sm items-center">
-        <div class="col-12 col-md-3">
+        <div class="col-12 col-md-4">
+          <q-select
+            v-model="filterMapel"
+            :options="subjectOptions"
+            option-value="value"
+            option-label="label"
+            label="Filter Mata Pelajaran"
+            outlined dense clearable emit-value map-options
+          />
+        </div>
+        <div class="col-12 col-md-4">
           <q-select v-model="filterTingkat" :options="['10', '11', '12']" label="Filter Tingkat" outlined dense clearable />
         </div>
-        <div class="col-12 col-md-3">
+        <div class="col-12 col-md-4">
           <q-select v-model="filterKelas" :options="classOptions" option-value="value" option-label="label" label="Filter Kelas" outlined dense clearable emit-value map-options />
         </div>
       </q-card-section>
@@ -47,13 +57,17 @@
           </q-td>
         </template>
 
-        <template v-slot:body-cell-class_nama="props">
+        <template v-slot:body-cell-jurusan_id="props">
           <q-td :props="props">
-            <q-badge v-if="props.row.class_nama === 'Semua Kelas'" color="grey-7" class="text-caption">
+            <!-- Jika mapel punya jurusan_id (Kejuruan) -->
+            <q-badge v-if="props.row.jurusan_id" color="primary" class="text-caption">
+              {{ props.row.jurusan_id }}
+            </q-badge>
+            <!-- Jika tidak, berarti mapel umum -->
+            <q-badge v-else color="grey-7" class="text-caption">
               <q-icon name="groups" size="xs" class="q-mr-xs" />
               Semua Kelas
             </q-badge>
-            <q-chip v-else dense outline color="primary" icon="class">{{ props.row.class_nama }}</q-chip>
           </q-td>
         </template>
 
@@ -141,13 +155,15 @@ const {
   syncSchedules,
   filterTingkat,
   filterKelas,
-  classOptions
+  filterMapel,
+  classOptions,
+  subjectOptions
 } = useExamSchedules()
 
 const columns = [
   { name: 'subject_nama', label: 'Mata Pelajaran & Jenis', align: 'left' },
   { name: 'tingkat', label: 'Tingkat', field: 'tingkat', align: 'center', style: 'width: 80px' },
-  { name: 'class_nama', label: 'Kelas', align: 'left' },
+  { name: 'jurusan_id', label: 'Kelas/Jurusan', align: 'left' },
   { name: 'tanggal', label: 'Tanggal', field: 'tanggal', align: 'left', style: 'width: 120px' },
   { name: 'jam_mulai', label: 'Jam', field: 'jam_mulai', align: 'left', style: 'width: 80px' },
   { name: 'status', label: 'Status', field: 'status', align: 'center', style: 'width: 100px' },

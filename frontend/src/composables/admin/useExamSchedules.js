@@ -23,6 +23,7 @@ export function useExamSchedules() {
   // State untuk Filter
   const filterTingkat = ref(null)
   const filterKelas = ref(null)
+  const filterMapel = ref(null)
 
   const teacherOptions = computed(() => teachers.value.map((t) => ({ label: t.nama, value: t.id })))
   const roomOptions = computed(() => rooms.value.map((r) => ({ label: r.nama, value: r.id })))
@@ -33,6 +34,20 @@ export function useExamSchedules() {
       value: l.id,
     })),
   )
+
+  // Opsi Mata Pelajaran Unik untuk Filter
+  const subjectOptions = computed(() => {
+    const map = new Map()
+    lessons.value.forEach((l) => {
+      if (l.subject_id && l.subject_nama) map.set(l.subject_id, l.subject_nama)
+    })
+    schedulesRaw.value.forEach((s) => {
+      if (s.subject_id && s.subject_nama && !map.has(s.subject_id)) {
+        map.set(s.subject_id, s.subject_nama)
+      }
+    })
+    return Array.from(map.entries()).map(([value, label]) => ({ label, value }))
+  })
 
   // Dropdown Kelas bergantung pada Tingkat yang dipilih
   const classOptions = computed(() => {
@@ -47,7 +62,7 @@ export function useExamSchedules() {
   const schedules = computed(() => {
     if (!schedulesRaw.value.length) return []
 
-    // 1. Filter berdasarkan Exam Mode (UAS, SIM, UTS, dll)
+    // 1. Filter berdasarkan Exam Mode
     const activeType = examTypes.value.find((t) => t.kode === academicStore.exam_mode)
     let filteredRaw = schedulesRaw.value
     if (activeType) {
@@ -59,17 +74,34 @@ export function useExamSchedules() {
       filteredRaw = filteredRaw.filter((s) => String(s.tingkat) === String(filterTingkat.value))
     }
 
-    // 3. Filter berdasarkan Kelas (Jika kelas dipilih, filter jadwal berdasarkan tingkat dari kelas tsb)
+    // 3. Filter berdasarkan Kelas (Berdasarkan Mapel yang diajarkan di kelas tsb ATAU jurusan)
     if (filterKelas.value) {
       const selectedClass = classes.value.find((c) => c.id === filterKelas.value)
-      if (selectedClass) {
-        filteredRaw = filteredRaw.filter((s) => String(s.tingkat) === String(selectedClass.tingkat))
-      }
+      // Asumsi data classes memiliki field jurusan_id. Jika tidak, sesuaikan nama field-nya.
+      const selectedJurusanId = selectedClass ? selectedClass.jurusan_id : null
+
+      const validSubjectsForClass = new Set(
+        lessons.value
+          .filter((l) => l.class_id === filterKelas.value)
+          .map((l) => l.subject_id)
+      )
+      
+      filteredRaw = filteredRaw.filter((s) => {
+        // Lolos jika mapel diajarkan di kelas ini (via tabel lessons)
+        if (validSubjectsForClass.has(s.subject_id)) return true
+        // Lolos jika mapel kejuruan (jurusan_id) cocok dengan jurusan kelas yang dipilih
+        if (s.jurusan_id && selectedJurusanId && s.jurusan_id === selectedJurusanId) return true
+        return false
+      })
+    }
+
+    // 4. Filter berdasarkan Mata Pelajaran
+    if (filterMapel.value) {
+      filteredRaw = filteredRaw.filter((s) => s.subject_id === filterMapel.value)
     }
 
     if (!filteredRaw.length) return []
 
-    // Peta kelas per tingkat untuk cek label "Semua Kelas"
     const classesByTingkat = {}
     classes.value.forEach((c) => {
       const t = String(c.tingkat || '-')
@@ -102,31 +134,54 @@ export function useExamSchedules() {
           pengawas1_nama: sch.pengawas1_nama,
           pengawas2_nama: sch.pengawas2_nama,
           status: sch.status,
+          jurusan_id: sch.jurusan_id || null,
         }
       }
 
-      // Karena exam_schedules hanya menyimpan tingkat, asumsikan berlaku untuk semua kelas di tingkat tersebut
-      const classesInTingkat = classes.value.filter((c) => String(c.tingkat) === tingkat).map((c) => c.id)
-      classesInTingkat.forEach((id) => groups[key].class_ids.add(id))
+      // Cari kelas mana saja yang mengambil mapel ini berdasarkan data lessons
+      const classesForSubject = lessons.value
+        .filter((l) => l.subject_id === subject_id)
+        .map((l) => l.class_id)
+      
+      const validClassIds = Array.from(new Set(classesForSubject)).filter(id => {
+         const cls = classes.value.find(c => c.id === id)
+         return cls && String(cls.tingkat) === tingkat
+      })
+
+      if (validClassIds.length > 0) {
+        validClassIds.forEach((id) => groups[key].class_ids.add(id))
+      } else {
+        // Fallback jika data lessons tidak ditemukan (misal data lama)
+        const classesInTingkat = classes.value.filter((c) => String(c.tingkat) === tingkat).map((c) => c.id)
+        classesInTingkat.forEach((id) => groups[key].class_ids.add(id))
+      }
 
       groups[key].schedules_list.push(sch)
     })
 
     return Object.values(groups)
       .map((group) => {
-        const totalKelasTingkat = (classesByTingkat[group.tingkat] || new Set()).size
-        const kelasDipakai = group.class_ids.size
         let classLabel = '-'
+        
+        if (filterKelas.value) {
+          // Jika sedang memfilter kelas, tampilkan nama kelas tersebut
+          const selectedClass = classes.value.find(c => c.id === filterKelas.value)
+          classLabel = selectedClass ? selectedClass.nama : '-'
+        } else {
+          // Jika tidak memfilter kelas, cek apakah semua kelas di tingkat tsb mengambil mapel ini
+          const totalKelasTingkat = (classesByTingkat[group.tingkat] || new Set()).size
+          const kelasDipakai = group.class_ids.size
 
-        if (kelasDipakai > 0) {
-          if (totalKelasTingkat > 0 && kelasDipakai === totalKelasTingkat) {
-            classLabel = 'Semua Kelas'
-          } else {
-            const names = Array.from(group.class_ids)
-              .map((id) => (classes.value.find((c) => c.id === id) || {}).nama || '-')
-              .filter((n) => n !== '-')
-              .sort((a, b) => a.localeCompare(b))
-            classLabel = names.join(', ')
+          if (kelasDipakai > 0) {
+            if (totalKelasTingkat > 0 && kelasDipakai === totalKelasTingkat) {
+              classLabel = 'Semua Kelas'
+            } else {
+              const names = Array.from(group.class_ids)
+                .map((id) => (classes.value.find((c) => c.id === id) || {}).nama || '-')
+                .filter((n) => n !== '-')
+                .sort((a, b) => a.localeCompare(b))
+              classLabel = names.join(', ')
+            }
           }
         }
 
@@ -136,7 +191,6 @@ export function useExamSchedules() {
         }
       })
       .sort((a, b) => {
-        // 🛑 Urutkan berdasarkan Tingkat terlebih dahulu, baru Nama Mapel
         const ta = String(a.tingkat || '')
         const tb = String(b.tingkat || '')
         if (ta !== tb) return ta.localeCompare(tb)
@@ -173,13 +227,24 @@ export function useExamSchedules() {
     }
   }
 
-  // Watch perubahan Academic Period (Mode Ujian ditangani oleh computed filter)
   watch(
     () => [academicStore.active_period_id, academicStore.exam_mode],
     () => {
       loadData()
     },
   )
+
+  // Reset filter kelas jika tingkat berubah dan kelas tidak sesuai
+  watch(filterTingkat, (newVal) => {
+    if (!newVal) {
+      filterKelas.value = null
+    } else {
+      const currentClass = classes.value.find(c => c.id === filterKelas.value)
+      if (currentClass && String(currentClass.tingkat) !== String(newVal)) {
+        filterKelas.value = null
+      }
+    }
+  })
 
   const openCreateDialog = (row = null) => {
     if (!academicStore.exam_mode) {
@@ -338,6 +403,8 @@ export function useExamSchedules() {
     syncSchedules,
     filterTingkat,
     filterKelas,
+    filterMapel,
     classOptions,
+    subjectOptions,
   }
 }
