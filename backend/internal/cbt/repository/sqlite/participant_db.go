@@ -208,6 +208,7 @@ type examCardRow struct {
 	StudentName       string
 	ClassID           string
 	ClassNama         string
+	JurusanID         string
 	Username          string
 	PasswordEnc       []byte
 	PasswordIV        []byte
@@ -309,6 +310,7 @@ func (r *ParticipantDB) GetExamCards(ctx context.Context, periodID, search, clas
 			s.nama,
 			COALESCE(c.id, '') AS class_id,
 			COALESCE(c.nama, '') AS class_nama,
+                        COALESCE(c.jurusan_id, '' ) AS jurusan_id,
 			COALESCE(NULLIF(s.nis, ''), NULLIF(s.nisn, ''), pc.username) AS username,
 			COALESCE(pc.password_enc, '') AS password_enc,
 			COALESCE(pc.password_iv, '') AS password_iv,
@@ -362,6 +364,7 @@ func (r *ParticipantDB) GetExamCards(ctx context.Context, periodID, search, clas
 			&row.StudentName,
 			&row.ClassID,
 			&row.ClassNama,
+                    &row.JurusanID,
 			&row.Username,
 			&row.PasswordEnc,
 			&row.PasswordIV,

@@ -97,7 +97,7 @@ func (uc *ParticipantUseCase) GetExamCards(ctx context.Context, periodID, search
 	for _, row := range rows {
 		password := "<not-generated>"
 		var enc, iv []byte
-		
+
 		// Pilih password berdasarkan mode
 		switch examMode {
 		case "UTS":
@@ -145,6 +145,7 @@ func (uc *ParticipantUseCase) GetExamCards(ctx context.Context, periodID, search
 			StudentNISN:       row.NISN,
 			ClassID:           row.ClassID,
 			ClassNama:         row.ClassNama,
+			JurusanID:         row.JurusanID,
 			Username:          row.Username,
 			Password:          password,
 			CardType:          cardType,
