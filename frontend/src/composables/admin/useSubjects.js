@@ -1,11 +1,12 @@
 // src/composables/admin/useSubjects.js
-import { ref, computed, onMounted } from 'vue'
-import { useQuasar, LocalStorage } from 'quasar'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useQuasar } from 'quasar'
 import { SubjectService } from '@/services/admin/SubjectService'
 import { getCache, setCache } from '@/utils/adminCache'
 import { ProgramKeahlianService } from '@/services/admin/ProgramKeahlianService'
 import { SchoolProfileService } from '@/services/admin/SchoolProfileService'
 import { getGradeOptionsForJenjang } from '@/domain/school/jenjang'
+import { useAcademicStore } from '@/stores/academic'
 
 const EMPTY_FORM = {
   kode: '',
@@ -18,8 +19,12 @@ const EMPTY_FORM = {
 
 export function useSubjects() {
   const $q = useQuasar()
-  const SUBJECTS_CACHE_KEY = 'admin_subjects'
-  const CONTEXT_CACHE_KEY = 'admin_subject_context'
+  const academicStore = useAcademicStore()
+
+  // ✅ Cache key DINAMIS (per exam_mode + academic_period_id)
+  const subjectsCacheKey = () =>
+    `admin_subjects_${academicStore.exam_mode || 'none'}_${academicStore.active_period_id || 'none'}`
+  const CONTEXT_CACHE_KEY = 'admin_subject_context' // context tidak perlu periode
 
   // ── List
   const subjects = ref([])
@@ -77,24 +82,16 @@ export function useSubjects() {
   // ── Computed (list)
   const filteredSubjects = computed(() => {
     const list = Array.isArray(subjects.value) ? subjects.value : []
-    const q = String(searchQuery.value || '')
-      .trim()
-      .toLowerCase()
+    const q = String(searchQuery.value || '').trim().toLowerCase()
 
     return list.filter((s) => {
       if (filterKelompok.value && s.kelompok !== filterKelompok.value) return false
       if (filterTingkat.value && s.tingkat !== filterTingkat.value) return false
       if (!q) return true
       return (
-        String(s.kode || '')
-          .toLowerCase()
-          .includes(q) ||
-        String(s.nama || '')
-          .toLowerCase()
-          .includes(q) ||
-        String(s.nama_singkat || '')
-          .toLowerCase()
-          .includes(q)
+        String(s.kode || '').toLowerCase().includes(q) ||
+        String(s.nama || '').toLowerCase().includes(q) ||
+        String(s.nama_singkat || '').toLowerCase().includes(q)
       )
     })
   })
@@ -103,31 +100,25 @@ export function useSubjects() {
 
   // ── Loaders
   const loadSubjects = async (forceRefresh = false) => {
+    const key = subjectsCacheKey()
     if (!forceRefresh) {
-      const cached = getCache(SUBJECTS_CACHE_KEY)
+      const cached = getCache(key) // getCache sudah handle TTL 5 menit internal
       if (cached && Array.isArray(cached)) {
         subjects.value = cached
         loading.value = false
-        const raw = LocalStorage.getItem(`cbt_cache_${SUBJECTS_CACHE_KEY}`)
-        if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
-          return // Cache masih fresh, batalkan request API
-        }
-      } else {
-        loading.value = true
+        return // ✅ FIX: tidak double-TTL check; getCache return non-null = valid
       }
-    } else {
-      loading.value = true
     }
-
+    loading.value = true
     try {
-      const res = await SubjectService.list()
+      const res = await SubjectService.list() // header X-Academic-Period otomatis via axios interceptor
       const data = res?.data?.data ?? res?.data
       if (!Array.isArray(data)) {
         errorState.value = 'contract_mismatch'
         return
       }
       subjects.value = data
-      setCache(SUBJECTS_CACHE_KEY, data)
+      setCache(key, data)
       errorState.value = null
     } catch (err) {
       const status = err?.response?.status
@@ -149,17 +140,10 @@ export function useSubjects() {
         schoolJenjang.value = cached.schoolJenjang
         programDurationYears.value = cached.programDurationYears || 3
         loadingContext.value = false
-        const raw = LocalStorage.getItem(`cbt_cache_${CONTEXT_CACHE_KEY}`)
-        if (raw && (Date.now() - raw.timestamp < 5 * 60 * 1000)) {
-          return
-        }
-      } else {
-        loadingContext.value = true
+        return
       }
-    } else {
-      loadingContext.value = true
     }
-
+    loadingContext.value = true
     try {
       const [progRes, schoolRes] = await Promise.all([
         ProgramKeahlianService.getAssignedPrograms(),
@@ -169,11 +153,11 @@ export function useSubjects() {
       const school = schoolRes?.data?.data ?? schoolRes?.data ?? {}
       schoolJenjang.value = school.jenjang || null
       programDurationYears.value = Number(school.program_duration_years) || 3
-      
+
       setCache(CONTEXT_CACHE_KEY, {
         programs: programs.value,
         schoolJenjang: schoolJenjang.value,
-        programDurationYears: programDurationYears.value
+        programDurationYears: programDurationYears.value,
       })
     } catch (err) {
       console.warn('[useSubjects] loadContext failed:', err?.message)
@@ -184,7 +168,6 @@ export function useSubjects() {
 
   // ── Dialog
   const openCreateDialog = async () => {
-    // Pastikan context (programs + jenjang) sudah di-load sebelum buka form
     if (programs.value.length === 0 && !schoolJenjang.value) {
       await loadContext()
     }
@@ -233,7 +216,7 @@ export function useSubjects() {
         const idx = subjects.value.findIndex((s) => s.id === editingId.value)
         if (idx !== -1) {
           subjects.value[idx] = { ...subjects.value[idx], ...(res?.data?.data || payload) }
-          setCache(SUBJECTS_CACHE_KEY, subjects.value)
+          setCache(subjectsCacheKey(), subjects.value)
         }
         $q.notify({ type: 'positive', message: 'Mata pelajaran diperbarui.' })
       } else {
@@ -241,7 +224,7 @@ export function useSubjects() {
         const created = res?.data?.data
         if (created && typeof created === 'object') {
           subjects.value = [created, ...subjects.value]
-          setCache(SUBJECTS_CACHE_KEY, subjects.value)
+          setCache(subjectsCacheKey(), subjects.value)
         } else {
           await loadSubjects(true)
         }
@@ -266,7 +249,7 @@ export function useSubjects() {
     try {
       await SubjectService.remove(row.id)
       subjects.value = subjects.value.filter((s) => s.id !== row.id)
-      setCache(SUBJECTS_CACHE_KEY, subjects.value)
+      setCache(subjectsCacheKey(), subjects.value)
       $q.notify({ type: 'positive', message: 'Mata pelajaran dihapus.' })
       return true
     } catch (err) {
@@ -280,7 +263,7 @@ export function useSubjects() {
     }
   }
 
-  // ── Import (pattern existing)
+  // ── Import
   const openImportDialog = () => {
     importDialogOpen.value = true
     importStep.value = 1
@@ -348,7 +331,7 @@ export function useSubjects() {
       const res = await SubjectService.confirmImport(valid)
       const count = res?.data?.imported_count ?? valid.length
       $q.notify({ type: 'positive', message: `${count} mata pelajaran berhasil diimport.` })
-      await loadSubjects(true) // Paksa refresh API karena ada data baru
+      await loadSubjects(true)
       closeImportDialog()
       return { success: true }
     } catch (err) {
@@ -359,10 +342,23 @@ export function useSubjects() {
     }
   }
 
-  onMounted(() => {
+  // ✅ Q2=A: pastikan periodID terisi sebelum create diizinkan
+  onMounted(async () => {
+    if (!academicStore.active_period_id) {
+      await academicStore.fetchPeriods()
+    }
     loadSubjects()
     loadContext()
   })
+
+  // ✅ Reaktivitas: refetch saat exam_mode / periode berubah
+  watch(
+    () => [academicStore.exam_mode, academicStore.active_period_id],
+    () => {
+      loadSubjects(true)
+    },
+    { immediate: false },
+  )
 
   return {
     subjects,

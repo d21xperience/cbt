@@ -112,7 +112,7 @@ func (h *CBTHandler) HandleLessonsTemplate(c *fiber.Ctx) error {
 		usedSubjects[l.SubjectID] = true
 	}
 
-	allSubjects, _ := uc.SubjectUC.List(c.Context())
+	allSubjects, _ := uc.SubjectUC.List(c.Context(), pid)
 	var availableSubjects []domain.Subject
 	for _, s := range allSubjects {
 		if !usedSubjects[s.ID] {
@@ -187,7 +187,7 @@ func (h *CBTHandler) HandleImportLessons(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "tenant_db_unavailable"})
 	}
-
+	pid := c.Query("academic_period_id")
 	isPreview := c.Query("preview") == "true" || c.Query("preview") == "1"
 
 	if isPreview {
@@ -213,7 +213,7 @@ func (h *CBTHandler) HandleImportLessons(c *fiber.Ctx) error {
 			}
 
 			// Ambil data referensi untuk Lookup
-			allSubjects, _ := uc.SubjectUC.List(c.Context())
+			allSubjects, _ := uc.SubjectUC.List(c.Context(), pid)
 			allClasses, _ := uc.ClassUC.List(c.Context())
 			allTeachers, _ := uc.TeacherUC.List(c.Context())
 

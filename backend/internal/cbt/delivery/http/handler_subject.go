@@ -3,16 +3,27 @@ package http
 import (
 	"cbt-engine-service/internal/cbt/domain"
 	"encoding/csv"
-	"github.com/gofiber/fiber/v2"
 	"strings"
+
+	"github.com/gofiber/fiber/v2"
 )
+
+// getSubjectPeriodID — prioritas Locals (header X-Academic-Period via ContextScope),
+// fallback ke query param untuk backward-compat.
+func getSubjectPeriodID(c *fiber.Ctx) string {
+	if p, ok := c.Locals("academic_period_id").(string); ok && p != "" {
+		return p
+	}
+	return c.Query("academic_period_id")
+}
 
 func (h *CBTHandler) HandleListSubjects(c *fiber.Ctx) error {
 	uc, err := h.factory.Usecases(c.UserContext())
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "tenant_db_unavailable"})
 	}
-	list, _ := uc.SubjectUC.List(c.Context())
+	periodID := getSubjectPeriodID(c)
+	list, _ := uc.SubjectUC.List(c.Context(), periodID)
 	if list == nil {
 		list = []domain.Subject{}
 	}
@@ -29,7 +40,9 @@ func (h *CBTHandler) HandleCreateSubject(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid_json"})
 	}
 
-	res, err := uc.SubjectUC.Create(c.Context(), req)
+	periodID := getSubjectPeriodID(c)
+
+	res, err := uc.SubjectUC.Create(c.Context(), periodID, req)
 	if err != nil {
 		switch err {
 		case domain.ErrSubjectInvalid:
@@ -54,7 +67,9 @@ func (h *CBTHandler) HandleUpdateSubject(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid_json"})
 	}
 
-	res, err := uc.SubjectUC.Update(c.Context(), id, req)
+	periodID := getSubjectPeriodID(c)
+
+	res, err := uc.SubjectUC.Update(c.Context(), periodID, id, req)
 	if err != nil {
 		switch err {
 		case domain.ErrSubjectNotFound:
@@ -125,10 +140,20 @@ func (h *CBTHandler) HandleImportSubjects(c *fiber.Ctx) error {
 			if len(row) < 5 {
 				continue
 			}
+			// FIX BUG: guard row[5] out-of-bounds
+			jurusanKode := ""
+			if len(row) > 5 {
+				jurusanKode = strings.TrimSpace(row[5])
+			}
 			preview = append(preview, fiber.Map{
-				"_rowNumber": i + 1, "kode": strings.TrimSpace(row[0]), "nama": strings.TrimSpace(row[1]),
-				"nama_singkat": strings.TrimSpace(row[2]), "kelompok": strings.TrimSpace(row[3]),
-				"tingkat": strings.TrimSpace(row[4]), "jurusan_kode": strings.TrimSpace(row[5]), "_error": nil,
+				"_rowNumber":    i + 1,
+				"kode":          strings.TrimSpace(row[0]),
+				"nama":          strings.TrimSpace(row[1]),
+				"nama_singkat":  strings.TrimSpace(row[2]),
+				"kelompok":      strings.TrimSpace(row[3]),
+				"tingkat":       strings.TrimSpace(row[4]),
+				"jurusan_kode":  jurusanKode,
+				"_error":        nil,
 			})
 		}
 		return c.JSON(fiber.Map{"status": "ok", "data": preview, "errors": []string{}})
@@ -141,12 +166,14 @@ func (h *CBTHandler) HandleImportSubjects(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid_json"})
 	}
 
+	periodID := getSubjectPeriodID(c)
+
 	count := 0
 	for _, r := range body.Rows {
 		if r.Kode == "" || r.Nama == "" {
 			continue
 		}
-		if _, err := uc.SubjectUC.Create(c.Context(), r); err == nil {
+		if _, err := uc.SubjectUC.Create(c.Context(), periodID, r); err == nil {
 			count++
 		}
 	}

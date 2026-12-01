@@ -10,13 +10,14 @@ var (
 )
 
 type Subject struct {
-	ID          string `json:"id"`
-	Kode        string `json:"kode"`
-	Nama        string `json:"nama"`
-	NamaSingkat string `json:"nama_singkat"`
-	Kelompok    string `json:"kelompok"`
-	Tingkat     string `json:"tingkat"`
-	JurusanID   string `json:"jurusan_id,omitempty"`
-	CreatedAt   string `json:"created_at,omitempty"`
-	UpdatedAt   string `json:"updated_at,omitempty"`
+	ID               string `json:"id"`
+	Kode             string `json:"kode"`
+	Nama             string `json:"nama"`
+	NamaSingkat      string `json:"nama_singkat"`
+	Kelompok         string `json:"kelompok"`
+	Tingkat          string `json:"tingkat"`
+	JurusanID        string `json:"jurusan_id,omitempty"`
+	AcademicPeriodID string `json:"academic_period_id,omitempty"`
+	CreatedAt        string `json:"created_at,omitempty"`
+	UpdatedAt        string `json:"updated_at,omitempty"`
 }

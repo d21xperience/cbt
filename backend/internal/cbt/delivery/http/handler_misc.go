@@ -87,7 +87,6 @@ func (h *CBTHandler) HandleImportTeachers(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "tenant_db_unavailable"})
 	}
-
 	isPreview := c.Query("preview") == "true" || c.Query("preview") == "1"
 
 	if isPreview {
@@ -136,7 +135,7 @@ func (h *CBTHandler) HandleImportTeachers(c *fiber.Ctx) error {
 	}
 
 	// Ambil referensi Mapel & Kelas untuk mapping
-	subjects, _ := uc.SubjectUC.List(c.Context())
+	subjects, _ := uc.SubjectUC.List(c.Context(), getSubjectPeriodID(c))
 	subjectMap := make(map[string]string)
 	for _, s := range subjects {
 		subjectMap[strings.ToLower(s.Kode)] = s.ID
@@ -160,7 +159,7 @@ func (h *CBTHandler) HandleImportTeachers(c *fiber.Ctx) error {
 
 		// Parse Kode Mapel
 		var subIDs []string
-		for _, code := range strings.Split(r.KodeMapel, "|") {
+		for code := range strings.SplitSeq(r.KodeMapel, "|") {
 			if id, ok := subjectMap[strings.ToLower(strings.TrimSpace(code))]; ok {
 				subIDs = append(subIDs, id)
 			}
