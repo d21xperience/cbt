@@ -3,7 +3,6 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { SubjectService } from '@/services/admin/SubjectService'
 import { getCache, setCache } from '@/utils/adminCache'
-import { ProgramKeahlianService } from '@/services/admin/ProgramKeahlianService'
 import { SchoolProfileService } from '@/services/admin/SchoolProfileService'
 import { getGradeOptionsForJenjang } from '@/domain/school/jenjang'
 import { useAcademicStore } from '@/stores/academic'
@@ -69,8 +68,8 @@ export function useSubjects() {
 
   const jurusanOptions = computed(() =>
     programs.value.map((p) => ({
-      label: p.nama || p.kode,
-      value: p.id,
+      label: p.nama_program_keahlian || p.kode_program_keahlian || p.nama || p.kode,
+      value: p.program_keahlian_id || p.id,
     })),
   )
 
@@ -145,11 +144,11 @@ export function useSubjects() {
     }
     loadingContext.value = true
     try {
-      const [progRes, schoolRes] = await Promise.all([
-        ProgramKeahlianService.getAssignedPrograms(),
+      const [jurusanRes, schoolRes] = await Promise.all([
+        SubjectService.listJurusan(),
         SchoolProfileService.getProfile().catch(() => null),
       ])
-      programs.value = Array.isArray(progRes?.data?.data) ? progRes.data.data : []
+      programs.value = Array.isArray(jurusanRes?.data?.data) ? jurusanRes.data.data : []
       const school = schoolRes?.data?.data ?? schoolRes?.data ?? {}
       schoolJenjang.value = school.jenjang || null
       programDurationYears.value = Number(school.program_duration_years) || 3

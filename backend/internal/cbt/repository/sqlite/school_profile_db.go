@@ -43,26 +43,33 @@ func (r *SchoolProfileDB) Get(ctx context.Context) (*domain.SchoolProfile, error
 		} else {
 			return nil, err
 		}
-	} //else if upd.Valid {
-	// 	p.UpdatedAt = upd.String
-	// }
+	}
 
 	// Selalu inisialisasi slice kosong agar JSON output berupa [] (bukan null)
 	p.Jurusan = []string{}
-	rows, err := r.DB.QueryContext(ctx, `SELECT * FROM jurusan ORDER BY rowid ASC`)
+	p.JurusanLengkap = []domain.JurusanDetail{}
+
+	rows, err := r.DB.QueryContext(ctx,
+		`SELECT program_keahlian_id, kode_program_keahlian, nama_program_keahlian,
+		        bidang_keahlian_id, nama_bidang_keahlian
+		 FROM jurusan ORDER BY rowid ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+
 	for rows.Next() {
 		var j domain.JurusanDetail
-		if err := rows.Scan(&j.ProgramKeahlianID, &j.KodeProgramKeahlian, &j.NamaProgramKeahlian, &j.NamaBidangKeahlian, &j.NamaBidangKeahlian); err != nil {
+		// FIX BUG: scan field ke-4 = BidangKeahlianID (bukan NamaBidangKeahlian)
+		if err := rows.Scan(
+			&j.ProgramKeahlianID,
+			&j.KodeProgramKeahlian,
+			&j.NamaProgramKeahlian,
+			&j.BidangKeahlianID,
+			&j.NamaBidangKeahlian,
+		); err != nil {
 			return nil, err
 		}
-
-		// if j.BidangKeahlianID != "" {
-		// 	p.Jurusan = append(p.Jurusan, j)
-		// }
 		p.JurusanLengkap = append(p.JurusanLengkap, j)
 	}
 	if err := rows.Err(); err != nil {
@@ -70,6 +77,34 @@ func (r *SchoolProfileDB) Get(ctx context.Context) (*domain.SchoolProfile, error
 	}
 
 	return &p, nil
+}
+
+// ListJurusan — ambil semua baris tabel `jurusan` untuk dropdown (Mata Pelajaran, dll).
+func (r *SchoolProfileDB) ListJurusan(ctx context.Context) ([]domain.JurusanDetail, error) {
+	q := `SELECT program_keahlian_id, kode_program_keahlian, nama_program_keahlian,
+	             bidang_keahlian_id, nama_bidang_keahlian
+	      FROM jurusan ORDER BY nama_program_keahlian ASC`
+	rows, err := r.DB.QueryContext(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var list []domain.JurusanDetail
+	for rows.Next() {
+		var j domain.JurusanDetail
+		if err := rows.Scan(
+			&j.ProgramKeahlianID,
+			&j.KodeProgramKeahlian,
+			&j.NamaProgramKeahlian,
+			&j.BidangKeahlianID,
+			&j.NamaBidangKeahlian,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, j)
+	}
+	return list, rows.Err()
 }
 
 // UpsertJurusanLengkap menyimpan data lengkap jurusan ke tenant DB

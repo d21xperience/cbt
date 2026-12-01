@@ -8,6 +8,9 @@ export const SubjectService = {
   list() {
     return api.get('/admin/subjects')
   },
+  listJurusan() {
+    return api.get('/admin/subjects/jurusan')
+  },
   create(payload) {
     return api.post('/admin/subjects', payload)
   },

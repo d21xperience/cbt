@@ -327,7 +327,7 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Delete("/subjects/:id", h.HandleDeleteSubject)
 	admin.Get("/subjects/template", h.HandleSubjectsTemplate)
 	admin.Post("/subjects/import", h.HandleImportSubjects)
-
+	admin.Get("/subjects/jurusan", h.HandleListTenantJurusan)
 	// EXAM SCHEDULE
 	admin.Post("/exam-schedules/sync", h.HandleSyncExamSchedules)
 	admin.Get("/exam-schedules", h.HandleListExamSchedules)

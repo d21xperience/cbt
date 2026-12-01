@@ -22,6 +22,11 @@ func (uc *SchoolProfileUseCase) Get(ctx context.Context) (*domain.SchoolProfile,
 	return uc.db.Get(ctx)
 }
 
+// ListJurusan — expose daftar jurusan tenant (untuk dropdown di modul lain).
+func (uc *SchoolProfileUseCase) ListJurusan(ctx context.Context) ([]domain.JurusanDetail, error) {
+	return uc.db.ListJurusan(ctx)
+}
+
 func (uc *SchoolProfileUseCase) Update(ctx context.Context, p *domain.SchoolProfile) error {
 	if p.LogoURL != "" {
 		if !strings.HasPrefix(p.LogoURL, "data:image/") { return domain.ErrSchoolProfileLogoInvalid }

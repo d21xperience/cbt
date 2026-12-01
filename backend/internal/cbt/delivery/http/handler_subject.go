@@ -179,3 +179,21 @@ func (h *CBTHandler) HandleImportSubjects(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{"status": "ok", "imported_count": count})
 }
+
+// HandleListTenantJurusan — GET /admin/subjects/jurusan
+// Ambil daftar jurusan per-tenant (dari tabel `jurusan`) untuk dropdown
+// Program Keahlian di form Mata Pelajaran.
+func (h *CBTHandler) HandleListTenantJurusan(c *fiber.Ctx) error {
+	uc, err := h.factory.Usecases(c.UserContext())
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": "tenant_db_unavailable"})
+	}
+	list, err := uc.SchoolProfileUC.ListJurusan(c.Context())
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": "internal_error"})
+	}
+	if list == nil {
+		list = []domain.JurusanDetail{}
+	}
+	return c.JSON(fiber.Map{"status": "ok", "data": list, "count": len(list)})
+}
