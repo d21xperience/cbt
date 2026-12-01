@@ -409,7 +409,7 @@
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionsMonitoring } from '@/composables/admin/useSessionsMonitoring'
 import { calcEndTime } from '@/utils/exam/scheduleHelpers'
@@ -461,7 +461,6 @@ const columns = [
   },
   { name: 'actions', label: 'Aksi', align: 'center', style: 'width: 180px' },
 ]
-import { ref, computed } from 'vue' // ← tambah ref, computed kalau belum
 
 // ... existing ...
 

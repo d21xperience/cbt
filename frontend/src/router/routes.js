@@ -151,11 +151,6 @@ const routes = [
       },
       { path: 'sync', name: 'admin-sync', component: () => import('@/pages/admin/SyncSiakad.vue') },
       {
-        path: 'sessions',
-        name: 'admin-sessions',
-        component: () => import('@/pages/admin/Sessions.vue'),
-      },
-      {
         path: 'questions',
         name: 'admin-questions',
         component: () => import('@/pages/admin/Questions.vue'),
