@@ -41,8 +41,6 @@ export function useQuestionsV2() {
   const selectedClass = computed(() => classes.value.find((c) => c.id === selectedClassId.value))
 
   const subjectTable = computed(() => {
-    if (selectedTingkat.value === 'all' && !selectedClassId.value) return []
-
     // Peta kelas per tingkat (untuk cek "Semua Kelas")
     const classesByTingkat = {}
     classes.value.forEach((c) => {
