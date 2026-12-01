@@ -58,8 +58,12 @@ type SessionRepository interface {
 	UpdateSessionStatus(ctx context.Context, sessionID, status string) error
 	UpdateSessionStartAndStatus(ctx context.Context, sessionID, status string) error
 
-	// ListSessions(ctx context.Context, examID string, activeOnly bool) ([]SessionListItem, error)
 	ListSessions(ctx context.Context, examID string, activeOnly bool) ([]domain.SessionListItem, error)
+
+	// NEW METHODS FOR PHASE 1
+	SyncSessionsFromSchedule(ctx context.Context, academicPeriodID, examTypeID string) (int, error)
+	ExtendSession(ctx context.Context, sessionID string, minutes int) error
+
 	// Timer & eligibility
 	AssignParticipantToSession(ctx context.Context, participantID, sessionID string) error
 	GetParticipantSession(ctx context.Context, participantID, examID string) (*domain.ExamSession, error)

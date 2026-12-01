@@ -291,7 +291,7 @@ func (h *CBTHandler) HandleLogin(c *fiber.Ctx) error {
 
 	// BCR-1: login via siswa (single source of truth)
 	examModeVal, _ := c.Locals("exam_mode").(string)
-		siswa, err := uc.SiswaUC.LoginByNIS(c.Context(), req.Username, req.Password, examModeVal)
+	siswa, err := uc.SiswaUC.LoginByNIS(c.Context(), req.Username, req.Password, examModeVal)
 	if err != nil || siswa == nil {
 		return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "NIS atau password salah"})
 	}
@@ -826,7 +826,7 @@ func (h *CBTHandler) HandleImportQuestions(c *fiber.Ctx) error {
 			ExamID    string            `json:"exam_id"`
 			Questions []domain.Question `json:"questions"`
 		}
-		
+
 		if err := c.BodyParser(&req); err != nil {
 			return c.Status(400).JSON(fiber.Map{"error": "invalid_json_body", "detail": err.Error()})
 		}
@@ -1799,6 +1799,7 @@ func (h *CBTHandler) HandleDashboardStats(c *fiber.Ctx) error {
 		"total_questions":    totalQuestions,
 	})
 }
+
 // (Untuk stateless JWT, invalidasi token dilakukan di frontend. Jika ada Redis blacklist, bisa ditambahkan di sini).
 func (h *CBTHandler) HandleLogout(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"status": "ok", "message": "Logged out successfully"})
@@ -1874,5 +1875,70 @@ func (h *CBTHandler) HandleForceSubmitSession(c *fiber.Ctx) error {
 	if err := h.sessionUC.UpdateSessionStatus(c.Context(), sessionID, "CLOSED"); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
+
 	return c.JSON(fiber.Map{"status": "ok", "message": "Sesi diakhiri dan jawaban dipaksa submit"})
+}
+
+// ==========================================
+// SESSION SYNC & EXTEND HANDLERS (PHASE 1)
+// ==========================================
+
+func (h *CBTHandler) HandleSyncSessions(c *fiber.Ctx) error {
+	// Ambil Source of Truth dari Context Scope
+	academicPeriodID, _ := c.Locals("academic_period_id").(string)
+	examMode, _ := c.Locals("exam_mode").(string)
+
+	log.Printf("[SyncSessions] academicPeriodID=%s, examMode=%s", academicPeriodID, examMode)
+	if academicPeriodID == "" || examMode == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Missing X-Academic-Period or X-Exam-Mode headers",
+		})
+	}
+
+	if h.factory == nil {
+		return c.Status(500).JSON(fiber.Map{"error": "factory_unavailable"})
+	}
+	uc, err := h.factory.Usecases(c.UserContext())
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": "tenant_db_unavailable"})
+	}
+
+	count, err := uc.SessionRepo.SyncSessionsFromSchedule(c.Context(), academicPeriodID, examMode)
+	if err != nil {
+		log.Printf("[HANDLER] SyncSessions failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return c.JSON(fiber.Map{
+		"message": "Sinkronisasi sesi berhasil",
+		"created": count,
+	})
+}
+
+func (h *CBTHandler) HandleExtendSession(c *fiber.Ctx) error {
+	sessionID := c.Params("sessionId")
+	if sessionID == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "sessionId wajib"})
+	}
+
+	var req struct {
+		Minutes int `json:"minutes"`
+	}
+	if err := c.BodyParser(&req); err != nil || req.Minutes <= 0 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid minutes value"})
+	}
+
+	if h.factory == nil {
+		return c.Status(500).JSON(fiber.Map{"error": "factory_unavailable"})
+	}
+	uc, err := h.factory.Usecases(c.UserContext())
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": "tenant_db_unavailable"})
+	}
+
+	if err := uc.SessionRepo.ExtendSession(c.Context(), sessionID, req.Minutes); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	return c.JSON(fiber.Map{"status": "ok", "message": "Waktu sesi diperpanjang"})
 }

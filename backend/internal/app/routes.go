@@ -266,7 +266,7 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Post("/payments/unblock", h.HandleUnblockPayment)
 	admin.Post("/makeup/approve", h.HandleApproveMakeup)
 	// ===============================================
-	// SYNCRON
+	// SYNCRON SIAKAD
 	// ===============================================
 	admin.Post("/sync", h.HandleSync)
 	// ===============================================
@@ -274,6 +274,8 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	// ===============================================
 	admin.Post("/session", h.HandleCreateSession)
 	admin.Get("/sessions", h.HandleListSessions)
+	admin.Post("/sessions/sync", h.HandleSyncSessions)
+	admin.Post("/sessions/:sessionId/extend", h.HandleExtendSession)
 	admin.Get("/sessions/:sessionId/token", h.HandleGetCurrentToken)
 	admin.Post("/sessions/:sessionId/token/rotate", h.HandleRotateTokenManual)
 	admin.Post("/sessions/:sessionId/start", h.HandleStartSession)
@@ -286,7 +288,11 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Post("/sessions/:sessionId/resume", h.HandleResumeSession)
 	admin.Post("/sessions/:sessionId/end", h.HandleEndSession)
 	admin.Post("/sessions/:sessionId/force-submit", h.HandleForceSubmitSession)
+	// ===============================================
+	// ARCHIEVE
+	// ===============================================
 	admin.Post("/archive", h.HandleArchive)
+
 	// ===============================================
 	// QUESTIONS
 	// ===============================================

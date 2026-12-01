@@ -11,14 +11,15 @@ const (
 
 // ExamSession — source of truth untuk waktu ujian
 type ExamSession struct {
-	ID          string      `json:"id"`
-	ExamID      string      `json:"exam_id"`
-	SemesterID  string      `json:"semester_id"`
-	SessionType SessionType `json:"session_type"`
-	StartTime   time.Time   `json:"start_time"`
-	EndTime     time.Time   `json:"end_time"`
-	Status      string      `json:"status"` // SCHEDULED | ACTIVE | CLOSED
-	CreatedAt   time.Time   `json:"created_at"`
+	ID             string      `json:"id"`
+	ExamID         string      `json:"exam_id"`
+	SemesterID     string      `json:"semester_id"` // Dipertahankan untuk kompatibilitas Archive/SIAKAD
+	SessionType    SessionType `json:"session_type"`
+	StartTime      time.Time   `json:"start_time"`
+	EndTime        time.Time   `json:"end_time"`
+	Status         string      `json:"status"` // SCHEDULED | ACTIVE | PAUSED | CLOSED
+	ExtendedMinutes int        `json:"extended_minutes"` // Tambahan waktu dari admin
+	CreatedAt      time.Time   `json:"created_at"`
 }
 
 // ExamStatus — status ujian dari sudut pandang peserta (server-derived)
@@ -80,7 +81,7 @@ type TimerResponse struct {
 	SessionID        string     `json:"session_id,omitempty"`
 }
 
-// SessionListItem — DTO untuk proctor panel
+// SessionListItem — DTO untuk proctor panel & monitoring admin
 type SessionListItem struct {
 	ID               string `json:"id"`
 	ExamID           string `json:"exam_id"`
@@ -94,4 +95,5 @@ type SessionListItem struct {
 	Token            string `json:"token"`
 	ParticipantCount int    `json:"participant_count"`
 	CompletedCount   int    `json:"completed_count"`
+	ExtendedMinutes  int    `json:"extended_minutes"`
 }
