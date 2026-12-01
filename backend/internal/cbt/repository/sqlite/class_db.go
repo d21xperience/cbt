@@ -10,74 +10,80 @@ type ClassDB struct{ DB *sql.DB }
 
 func NewClassDB(db *sql.DB) *ClassDB { return &ClassDB{DB: db} }
 
+const classSelectQuery = `
+	SELECT c.id, c.nama, c.tingkat, COALESCE(c.kurikulum,''), COALESCE(c.jenis_rombel,''),
+	       COALESCE(c.jurusan_id,''), COALESCE(j.nama_program_keahlian,''),
+	       COALESCE(c.wali_kelas_id,''), COALESCE(NULLIF(c.wali_kelas_nama,''), t.nama, ''),
+	       COALESCE(c.ruang_id,''), COALESCE(NULLIF(c.ruang_nama,''), r.nama, ''),
+	       (SELECT COUNT(DISTINCT cm.siswa_id) FROM class_members cm JOIN siswa s ON s.id = cm.siswa_id WHERE cm.class_id = c.id AND cm.academic_period_id = c.academic_period_id AND cm.is_active = 1),
+	       COALESCE(c.academic_period_id,''), c.created_at, c.updated_at
+	FROM classes c
+	LEFT JOIN jurusan j ON c.jurusan_id = j.program_keahlian_id
+	LEFT JOIN rooms r ON c.ruang_id = r.id
+	LEFT JOIN teachers t ON c.wali_kelas_id = t.id
+`
+
+func (r *ClassDB) scanClass(row interface{ Scan(...interface{}) error }) (*domain.Class, error) {
+	var c domain.Class
+	err := row.Scan(
+		&c.ID, &c.Nama, &c.Tingkat, &c.Kurikulum, &c.JenisRombel,
+		&c.ProgramKeahlianID, &c.NamaJurusan,
+		&c.WaliKelasID, &c.WaliKelasNama,
+		&c.RuangID, &c.RuangNama, &c.JumlahSiswa,
+		&c.AcademicPeriodID, &c.CreatedAt, &c.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 func (r *ClassDB) ListByPeriodID(ctx context.Context, periodID string) ([]domain.Class, error) {
-	q := `SELECT id, nama, tingkat, COALESCE(kurikulum,''), COALESCE(jenis_rombel,''), 
-	             COALESCE(jurusan_id,''), COALESCE(wali_kelas_id,''), COALESCE(wali_kelas_nama,''), 
-	             COALESCE(ruang_id,''), COALESCE(ruang_nama,''), jumlah_siswa, 
-	             COALESCE(academic_period_id,''), created_at, updated_at 
-	      FROM classes 
-	      WHERE academic_period_id = ?
-	      ORDER BY tingkat ASC, nama ASC`
+	q := classSelectQuery + ` WHERE c.academic_period_id = ? ORDER BY c.tingkat ASC, c.nama ASC`
 	rows, err := r.DB.QueryContext(ctx, q, periodID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+
 	var list []domain.Class
 	for rows.Next() {
-		var c domain.Class
-		rows.Scan(&c.ID, &c.Nama, &c.Tingkat, &c.Kurikulum, &c.JenisRombel,
-			&c.ProgramKeahlianID, &c.WaliKelasID, &c.WaliKelasNama,
-			&c.RuangID, &c.RuangNama, &c.JumlahSiswa,
-			&c.AcademicPeriodID, &c.CreatedAt, &c.UpdatedAt)
-		list = append(list, c)
+		c, err := r.scanClass(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *c)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err // sesuaikan nilai return dengan signature fungsi masing-masing
-	}
-	return list, nil
+	return list, rows.Err()
 }
 
 func (r *ClassDB) List(ctx context.Context) ([]domain.Class, error) {
-	q := `SELECT id, nama, tingkat, COALESCE(kurikulum,''), COALESCE(jenis_rombel,''), 
-	             COALESCE(jurusan_id,''), COALESCE(wali_kelas_id,''), COALESCE(wali_kelas_nama,''), 
-	             COALESCE(ruang_id,''), COALESCE(ruang_nama,''), jumlah_siswa, 
-	             COALESCE(academic_period_id,''), created_at, updated_at 
-	      FROM classes ORDER BY tingkat ASC, nama ASC`
+	q := classSelectQuery + ` ORDER BY c.tingkat ASC, c.nama ASC`
 	rows, err := r.DB.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+
 	var list []domain.Class
 	for rows.Next() {
-		var c domain.Class
-		rows.Scan(&c.ID, &c.Nama, &c.Tingkat, &c.Kurikulum, &c.JenisRombel,
-			&c.ProgramKeahlianID, &c.WaliKelasID, &c.WaliKelasNama,
-			&c.RuangID, &c.RuangNama, &c.JumlahSiswa,
-			&c.AcademicPeriodID, &c.CreatedAt, &c.UpdatedAt)
-		list = append(list, c)
+		c, err := r.scanClass(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *c)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err // sesuaikan nilai return dengan signature fungsi masing-masing
-	}
-	return list, nil
+	return list, rows.Err()
 }
 
 func (r *ClassDB) GetByID(ctx context.Context, id string) (*domain.Class, error) {
-	q := `SELECT id, nama, tingkat, COALESCE(kurikulum,''), COALESCE(jenis_rombel,''), 
-	             COALESCE(jurusan_id,''), COALESCE(wali_kelas_id,''), COALESCE(wali_kelas_nama,''), 
-	             COALESCE(ruang_id,''), COALESCE(ruang_nama,''), jumlah_siswa,
-	             COALESCE(academic_period_id,'')
-	      FROM classes WHERE id = ?`
-	var c domain.Class
-	err := r.DB.QueryRowContext(ctx, q, id).Scan(&c.ID, &c.Nama, &c.Tingkat, &c.Kurikulum, &c.JenisRombel,
-		&c.ProgramKeahlianID, &c.WaliKelasID, &c.WaliKelasNama,
-		&c.RuangID, &c.RuangNama, &c.JumlahSiswa, &c.AcademicPeriodID)
+	q := classSelectQuery + ` WHERE c.id = ?`
+	row := r.DB.QueryRowContext(ctx, q, id)
+	c, err := r.scanClass(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
-	return &c, err
+	return c, err
 }
 
 func (r *ClassDB) Create(ctx context.Context, c *domain.Class) error {

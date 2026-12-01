@@ -55,6 +55,11 @@
             <div class="text-caption text-grey-6">Tingkat {{ props.row.tingkat || '-' }}</div>
           </q-td>
         </template>
+        <template v-slot:body-cell-no="props">
+          <q-td :props="props" class="text-center">
+            {{ props.rowIndex + 1 }}
+          </q-td>
+        </template>
 
         <template v-slot:body-cell-tingkat="props">
           <q-td :props="props" class="text-center">
@@ -75,6 +80,16 @@
           </q-td>
         </template>
 
+        <template v-slot:body-cell-ruang_nama="props">
+          <q-td :props="props" class="text-center">
+            <span v-if="props.row.ruang_nama">
+              <q-icon name="meeting_room" size="xs" color="primary" class="q-mr-xs" />
+              {{ props.row.ruang_nama }}
+            </span>
+            <span v-else class="text-caption text-grey-6 italic">—</span>
+          </q-td>
+        </template>
+
         <template v-slot:body-cell-wali_kelas_nama="props">
           <q-td :props="props">
             <span v-if="props.row.wali_kelas_nama">
@@ -90,6 +105,13 @@
             <q-chip dense outline color="orange" icon="people">
               {{ props.row.jumlah_siswa || 0 }}
             </q-chip>
+          </q-td>
+        </template>
+
+        <template v-slot:body-cell-nama_jurusan="props">
+          <q-td :props="props">
+            <span v-if="props.row.nama_jurusan">{{ props.row.nama_jurusan }}</span>
+            <span v-else class="text-caption text-grey-6 italic">—</span>
           </q-td>
         </template>
 
@@ -170,8 +192,16 @@ const {
 } = useClasses()
 
 const columns = [
+  {
+    name: 'no',
+    label: 'No',
+    align: 'center',
+    field: 'no',
+    style: 'width: 50px' // Opsional: agar lebar kolom tetap rapi
+  },
   { name: 'nama', label: 'Nama Kelas', field: 'nama', align: 'left', style: 'min-width: 160px' },
   { name: 'tingkat', label: 'Tingkat', field: 'tingkat', align: 'center', style: 'width: 100px' },
+  { name: 'nama_jurusan', label: 'Jurusan', field: 'nama_jurusan', align: 'left', style: 'min-width: 140px' },
   {
     name: 'jenis_rombel',
     label: 'Jenis',
@@ -236,7 +266,7 @@ onMounted(async () => {
   try {
     const res = await RoomService.list()
     ruangOptions.value = (res.data?.data || []).map((r) => ({
-      label: `${r.nama} — ${r.gedung || '-'} (Lt.${r.lantai || '-'})`,
+      label: `${r.nama} — ${r.gedung || '-'}`,
       value: r.id,
     }))
   } catch (e) {
