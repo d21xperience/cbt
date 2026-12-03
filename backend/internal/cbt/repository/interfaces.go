@@ -59,14 +59,20 @@ type SessionRepository interface {
 	UpdateSessionStartAndStatus(ctx context.Context, sessionID, status string) error
 
 	ListSessions(ctx context.Context, examID string, activeOnly bool) ([]domain.SessionListItem, error)
+	ListSessionsAdmin(ctx context.Context, tingkat, academicPeriodID, examTypeID string) ([]domain.SessionListItem, error)
 
-	// NEW METHODS FOR PHASE 1
+	// FASE 3: sinkronisasi sesi per-mapel + kendali waktu
 	SyncSessionsFromSchedule(ctx context.Context, academicPeriodID, examTypeID string) (int, error)
 	ExtendSession(ctx context.Context, sessionID string, minutes int) error
+	GetSessionByExam(ctx context.Context, examID string) (*domain.ExamSession, error)
 
 	// Timer & eligibility
 	AssignParticipantToSession(ctx context.Context, participantID, sessionID string) error
 	GetParticipantSession(ctx context.Context, participantID, examID string) (*domain.ExamSession, error)
 	MarkParticipantStarted(ctx context.Context, participantID, sessionID string) error
 	MarkParticipantSubmitted(ctx context.Context, participantID, sessionID string) error
+
+	// Monitoring admin (Fase 1)
+	GetSessionDetail(ctx context.Context, sessionID, academicPeriodID string) (*domain.SessionListItem, error)
+	GetSessionParticipants(ctx context.Context, sessionID, academicPeriodID string) ([]domain.SessionParticipant, error)
 }

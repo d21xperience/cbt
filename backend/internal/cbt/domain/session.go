@@ -9,17 +9,23 @@ const (
 	SessionSusulan SessionType = "SUSULAN"
 )
 
-// ExamSession — source of truth untuk waktu ujian
+// ExamSession — source of truth sesi ujian.
+// FASE 3: kunci sesi = (SubjectID, Tingkat, JurusanID, SemesterID, JenisUjianID).
+// ExamID dipertahankan (kosong utk sesi mapel baru) demi kompatibilitas legacy.
 type ExamSession struct {
-	ID             string      `json:"id"`
-	ExamID         string      `json:"exam_id"`
-	SemesterID     string      `json:"semester_id"` // Dipertahankan untuk kompatibilitas Archive/SIAKAD
-	SessionType    SessionType `json:"session_type"`
-	StartTime      time.Time   `json:"start_time"`
-	EndTime        time.Time   `json:"end_time"`
-	Status         string      `json:"status"` // SCHEDULED | ACTIVE | PAUSED | CLOSED
-	ExtendedMinutes int        `json:"extended_minutes"` // Tambahan waktu dari admin
-	CreatedAt      time.Time   `json:"created_at"`
+	ID              string      `json:"id"`
+	ExamID          string      `json:"exam_id"`
+	SubjectID       string      `json:"subject_id"`
+	Tingkat         int         `json:"tingkat"`
+	JurusanID       string      `json:"jurusan_id"` // kosong utk mapel umum
+	SemesterID      string      `json:"semester_id"`
+	JenisUjianID    string      `json:"jenis_ujian_id"`
+	SessionType     SessionType `json:"session_type"`
+	StartTime       time.Time   `json:"start_time"`
+	EndTime         time.Time   `json:"end_time"`
+	Status          string      `json:"status"`
+	ExtendedMinutes int         `json:"extended_minutes"`
+	CreatedAt       time.Time   `json:"created_at"`
 }
 
 // ExamStatus — status ujian dari sudut pandang peserta (server-derived)
@@ -37,7 +43,6 @@ func (s *ExamSession) DeriveStatus(now time.Time, alreadySubmitted bool) ExamSta
 	if alreadySubmitted {
 		return ExamSubmitted
 	}
-	// Override manual dari admin (Tombol Start di UI)
 	if s.Status == "ACTIVE" {
 		return ExamActive
 	}
@@ -64,7 +69,7 @@ func (s *ExamSession) RemainingSeconds(now time.Time) int64 {
 type AnswerBatchItem struct {
 	QuestionID string `json:"question_id"`
 	Answer     string `json:"answer"`
-	ClientSeq  int64  `json:"client_seq,omitempty"` // untuk idempotency & ordering
+	ClientSeq  int64  `json:"client_seq,omitempty"`
 }
 
 // AnswerBatchRequest — payload endpoint /exam/answers/batch
@@ -81,10 +86,14 @@ type TimerResponse struct {
 	SessionID        string     `json:"session_id,omitempty"`
 }
 
-// SessionListItem — DTO untuk proctor panel & monitoring admin
+// SessionListItem — DTO untuk monitoring admin & proctor panel.
+// FASE 3: ClassNama berisi GROUP_CONCAT seluruh rombel anggota sesi-mapel.
 type SessionListItem struct {
 	ID               string `json:"id"`
 	ExamID           string `json:"exam_id"`
+	SubjectID        string `json:"subject_id"`
+	Tingkat          int    `json:"tingkat"`
+	JurusanID        string `json:"jurusan_id"`
 	SubjectNama      string `json:"subject_nama"`
 	ClassNama        string `json:"class_nama"`
 	RuangNama        string `json:"ruang_nama"`
@@ -96,4 +105,15 @@ type SessionListItem struct {
 	ParticipantCount int    `json:"participant_count"`
 	CompletedCount   int    `json:"completed_count"`
 	ExtendedMinutes  int    `json:"extended_minutes"`
+}
+
+// SessionParticipant — DTO untuk monitoring peserta per sesi (Fase 1).
+type SessionParticipant struct {
+	StudentID   string   `json:"student_id"`
+	NISN        string   `json:"nisn"`
+	Name        string   `json:"name"`
+	RombelName  string   `json:"rombel_name"`
+	Status      string   `json:"status"` // BELUM_MULAI, AKTIF, SELESAI, TERBLOKIR
+	FinalScore  *float64 `json:"final_score"`
+	SubmittedAt *string  `json:"submitted_at"`
 }

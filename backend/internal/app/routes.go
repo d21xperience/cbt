@@ -209,6 +209,9 @@ func registerTenantRoutes(tenantAPI fiber.Router, handler *cbtHttp.CBTHandler, i
 		handler.HandleQrLogin,
 	)
 
+        // ── Logout: invalidate token (stateless JWT, frontend clear storage)
+        authTenant.Post("/logout", handler.HandleLogout)
+
 	// ---- Admin routes ----
 	tenantAPI.Get("/exam-mode", handler.HandleGetExamMode)
 
@@ -288,6 +291,12 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Post("/sessions/:sessionId/resume", h.HandleResumeSession)
 	admin.Post("/sessions/:sessionId/end", h.HandleEndSession)
 	admin.Post("/sessions/:sessionId/force-submit", h.HandleForceSubmitSession)
+
+		// Monitoring admin (Fase 1)
+		admin.Get("/sessions/:sessionId", h.HandleGetSessionDetail)
+		admin.Get("/sessions/:sessionId/participants", h.HandleGetSessionParticipants)
+		admin.Get("/sessions/:sessionId/violations", h.HandleGetSessionViolations)
+		admin.Get("/sessions/:sessionId/activities", h.HandleGetSessionActivities)
 	// ===============================================
 	// ARCHIEVE
 	// ===============================================
@@ -390,10 +399,12 @@ func registerAdminRoutes(admin fiber.Router, h *cbtHttp.CBTHandler) {
 	admin.Post("/participants/bulk-update-password", h.HandleBulkUpdatePassword)
 	admin.Post("/participants/:id/reset-password", h.HandleResetParticipantPassword)
 	admin.Post("/participants/import-external", h.HandleImportExternalCSV)
+	admin.Post("/participants/sync-from-siswa", h.HandleSyncParticipantsFromSiswa)
 	// ===============================================
 	// CARDS
 	// ===============================================
 	admin.Get("/cards", h.HandleGetExamCards)
+	admin.Post("/cards/generate-all", h.HandleGenerateAllCards)
 	admin.Post("/cards/:id/mark-printed", h.HandleMarkCardPrinted)
 	admin.Post("/cards/:nis/revoke", h.HandleRevokeCard)
 	admin.Post("/cards/:nis/reset-device", h.HandleResetDevice)
